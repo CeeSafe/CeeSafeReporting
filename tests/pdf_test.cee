@@ -2,7 +2,7 @@
 // Reports written as PDF against CosmoReport's CosmoPdfExport: tests/expected/pdf/X.txt is the dump of its PDF
 // (`dotnet RefDump.dll pdf tests/fixtures/X.frx data.json Name out.pdf` writes it beside the PDF), each object in
 // order with its streams uncompressed, and the port's PDF must dump the same. Each PDF made is written to out/.
-import claywind;
+import ceeui;
 
 /// The report's PDF with the system's Arial and Tahoma, null when they are not there.
 fn pdfOf(file: StringView, sourceName: StringView, dataFile: StringView) -> Result<PdfFile?, TestFailure> =>

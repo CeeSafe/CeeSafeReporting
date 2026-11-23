@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Arabic as CosmoFonts shapes it (ArabicShaper): each letter replaced by its Presentation Forms-B character for its
 // joining context (isolated, final, initial or medial), then lam and alef joined into their ligature. The font's
-// cmap then picks the glyph for each form, which is how CosmoReport draws Arabic (claywind would choose forms by the
+// cmap then picks the glyph for each form, which is how CosmoReport draws Arabic (ceeui would choose forms by the
 // font's GSUB instead, and a font may map the two to different glyphs: Arial's medial beh by GSUB is its initial
 // glyph, by presentation form a glyph of its own).
 

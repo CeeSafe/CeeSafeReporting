@@ -2,7 +2,7 @@
 // Pages drawn to pixels against CosmoReport's ImageExport (with the fixes on CosmoPdf's fix/image-export-text
 // branch): tests/expected/images/X*.png, written by `dotnet RefDump.dll image tests/fixtures/X.frx ... [notext]`.
 // Every pixel is compared. A page that differs is written to out/X.png beside a count of what differs and where.
-import claywind;
+import ceeui;
 
 fn emptyTexts(objects: borrow mut Vector<Component>) {
     for (j in 0..objects.length) {
@@ -178,7 +178,7 @@ fn theMyInvoiceWithoutTextIsCosmoReportsPixels() -> Result<void, TestFailure> =>
 fn theServersMyInvoiceWithoutTextIsCosmoReportsPixels() -> Result<void, TestFailure> =>
     samePagesWithoutText("MyInvoice.server", "Invoice");
 
-/// A page written as PNG reads back as the same pixels (claywind's decoder), and is written to out/ for other readers.
+/// A page written as PNG reads back as the same pixels (ceeui's decoder), and is written to out/ for other readers.
 @test
 fn aPageWrittenAsPngReadsBack() -> Result<void, TestFailure> {
     let report = match (loadReport(readFile("tests/fixtures/MyInvoice.server.frx").view())) {

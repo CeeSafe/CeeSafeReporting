@@ -7,4 +7,4 @@ tests = ["tests"]
 
 [dependencies]
 # Fonts, shaping and bidi, and image decoding (PNG, BMP).
-claywind = { git = "https://github.com/CeeSafe/Clay.git", rev = "fc8e0e55e8053d12703f1a58ca7e0bb70c36a047", dir = "claywind" }
+ceeui = { git = "https://github.com/CeeSafe/CeeUI.git", rev = "a609a9c0cb291c99ddbf3272b8c3fe597f6fadf9", dir = "ceeui" }

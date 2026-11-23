@@ -2,7 +2,7 @@
 // Growing texts measured as CosmoPdf's CoreTextMeasureBridge measures them (FontMeasure.LineBreak): each text of
 // tests/data/lines.txt in Arial and in Tahoma Bold, at three sizes and three widths, against CosmoPdf's line counts
 // (tests/expected/lines.<font>.txt, written by `dotnet RefDump.dll lines <font.ttf> tests/data/lines.txt`).
-import claywind;
+import ceeui;
 
 fn sameLines(family: StringView, bold: bool, file: StringView) -> Result<void, TestFailure> {
     var path = copyOf("/System/Library/Fonts/Supplemental/");

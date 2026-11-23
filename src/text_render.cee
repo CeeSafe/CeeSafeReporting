@@ -3,9 +3,9 @@
 // (or kept whole when it does not wrap), each line aligned in that width, the block placed by its vertical alignment,
 // lines a font's height apart (hhea's ascender, descender and line gap), and each glyph's outline flattened (a
 // quadratic curve into 12 segments) and filled by the non-zero rule at pixel centres, clipped to the box. The lines
-// are shaped by claywind (cmap, GSUB, GPOS, kerning, bidi); the outlines are read here from the font's glyf table
+// are shaped by ceeui (cmap, GSUB, GPOS, kerning, bidi); the outlines are read here from the font's glyf table
 // with CosmoFonts' arithmetic, so a glyph's pixels come out where CosmoReport's do.
-import claywind;
+import ceeui;
 
 /// A face the program gave: its family and style, its file, and where its tables are.
 struct Face {
@@ -21,11 +21,11 @@ struct Face {
     loca: usize;
     glyf: usize;
     longLoca: bool;
-    /// claywind's reading of its tables (cmap, hmtx), for measuring.
+    /// ceeui's reading of its tables (cmap, hmtx), for measuring.
     info: FontInfo;
 }
 
-/// The fonts a report's texts are drawn with, by family and style; the program gives their files. A claywind Raster
+/// The fonts a report's texts are drawn with, by family and style; the program gives their files. A ceeui Raster
 /// holds them for shaping.
 public struct Fonts<region r> {
     raster: Raster<r>;
@@ -660,7 +660,7 @@ fn drawTextIn(canvas: borrow mut Canvas, fonts: borrow Fonts, t: borrow TextProp
         for (b in 0..line.text.bytes().length * 2 + 1) {
             let _ = glyphs.push(ShapedGlyph { font: 0, glyph: 0, x: 0.0, y: 0.0, cluster: 0, advance: 0.0 });
         }
-        // ShapeLine: Arabic in its presentation forms, then shaped (claywind: bidi runs, cmap, GSUB, GPOS).
+        // ShapeLine: Arabic in its presentation forms, then shaped (ceeui: bidi runs, cmap, GSUB, GPOS).
         let shapedText = arabicPresentation(line.text.view());
         // Shaped at one pixel a font unit, so each glyph's place is exact in font units; the pen then moves in
         // pixels a glyph at a time (pen += advance × scale), as TextRenderer moves it.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import claywind;
+import ceeui;
 // Prepared pages drawn to pixels, as CosmoReport's ImageExport draws them (203 dpi and monochrome by default, for a
 // thermal printer): the bands packed one under another from the top (a receipt is as long as what it prints, not its
 // paper), each band's fill, then its objects: texts with their fill and border, lines, pictures, QR codes, tables
@@ -387,7 +387,7 @@ struct Decoded {
     h: i64;
 }
 
-/// `data` (PNG or BMP) decoded by claywind; null when it does not decode.
+/// `data` (PNG or BMP) decoded by ceeui; null when it does not decode.
 fn decodeAny(data: Slice<u8>) -> Decoded? {
     let info = match (imageInfo(data)) {
         Ok(i) => i,

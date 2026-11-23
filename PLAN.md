@@ -2,19 +2,19 @@
 
 **Source:** `~/dev/CosmoDesign/CosmoPdf/FastReport/src/FastReport.Core` (CosmoReport.Core: about 16k lines of C#), and the
 exporters it is used with, `~/dev/CosmoDesign/CosmoPdf/src/CosmoPdf.FastReport` (about 18k). **Target:** CeeSafe packages
-in this directory. **First use:** printing IPos's invoices and receipts from the ClayWind port (`../iMurshisoft`).
+in this directory. **First use:** printing IPos's invoices and receipts from the CeeUI port (`../iMurshisoft`).
 
 ## Decisions (the owner, 2026-11-18)
 
 - **Invoice first.** Port what `PosInvoice.frx` (the thermal receipt) and then `MyInvoice.frx` (the A4 ZATCA invoice) and
   `VoucherView.frx` need, each checked against CosmoReport's output for the same data; then widen to the rest of
   FastReport.Core step by step.
-- **Outputs:** a screen preview (ClayWind), PNG, ESC/POS bytes, and PDF. Bluetooth itself is not this package's: CeeSafe
+- **Outputs:** a screen preview (CeeUI), PNG, ESC/POS bytes, and PDF. Bluetooth itself is not this package's: CeeSafe
   has no Bluetooth API yet.
 - **Scripts:** an FRX's ScriptText (C#, compiled with Roslyn by CosmoReport) is not run. The program registers CeeSafe
   handlers by event name (`"Data1_BeforePrint"`), which the engine calls with the band as printed, as CosmoReport calls
   the script's.
-- **Text and pixels come from ClayWind:** its font reader, OpenType shaping, bidi, rasterizer and image decoding. The
+- **Text and pixels come from CeeUI:** its font reader, OpenType shaping, bidi, rasterizer and image decoding. The
   report engine itself does not need a window, so it runs headless (a server, a command line) as well.
 
 ## What CosmoReport does (as read, 2026-11-18)
@@ -55,25 +55,25 @@ dumps (bands, positions, texts) and as pixels.
    with sections (";") or an exponent is written as the value's ToString. Totals and aggregates accumulate as
    CosmoReport's do; they are compared with it in step 3, where the engine feeds them rows.
 3. **The engine.** Pages, page header and footer, groups, data bands with header and footer, child bands, subreports,
-   CanGrow and CanShrink (text measured with ClayWind), page breaks, TotalPages, and the host's event handlers. Test:
+   CanGrow and CanShrink (text measured with CeeUI), page breaks, TotalPages, and the host's event handlers. Test:
    PosInvoice.frx's prepared pages match CosmoReport's.
    *Done.* The engine (src/engine.cee) is ReportEngine's: pages, page and column headers and footers, the headers
    and footers in scope that repeat, groups (KeepWithData, KeepTogether's roll back), data bands with header, footer,
    details, child (CompleteToNRows, FillUnusedSpace), PrintOnBottom, StartNewPage, subreports in place, multi-column
    flow, totals and aggregates, highlights, CanGrow and CanShrink, the PrintOn filter and [TotalPages] at the end.
    Scripts are the program's handlers by event name. Text is measured by a line counter the program gives (step 4
-   gives ClayWind's); without one a text counts its newlines, as CosmoReport does without its bridge. The prepared
+   gives CeeUI's); without one a text counts its newlines, as CosmoReport does without its bridge. The prepared
    pages of all three reports, with 7 items and with 45 (three A4 pages), are CosmoReport's, line for line.
    Not yet: a table taller or wider than the page (TryEmitBandAsTableSlices; the engine stops), hierarchical bands
    (IdColumn), relations, Visible/Printable expressions, check boxes, containers, matrices, charts. CosmoReport's
    printed copies of a table share its rows (a table printed twice shows its last values twice); the port copies them.
-4. **Pixels.** Rendering prepared pages with ClayWind: text (shaped, right to left), borders, fills, tables with spans,
+4. **Pixels.** Rendering prepared pages with CeeUI: text (shaped, right to left), borders, fills, tables with spans,
    lines, pictures, and QR codes (a QR encoder, written here). PNG output (a PNG encoder). Test: PosInvoice.frx at 203 dpi,
    monochrome, against CosmoReport's ImageExport.
    *Done.* The pages of PosInvoice, MyInvoice and the server's MyInvoice, with 7 items and with 45 (three A4
    pages), are CosmoReport's ImageExport pixels, text included, every one: the canvas draws as RgbCanvas, the QR
    codes are CosmoPdf's modules, text is laid out as CosmoFonts lays it (wrapped at spaces, aligned in its box) with
-   Arabic in its presentation forms, shaped by claywind, and its outlines read from the font's glyf table and filled
+   Arabic in its presentation forms, shaped by ceeui, and its outlines read from the font's glyf table and filled
    as ImageExport fills them. Growing texts are measured as CosmoPdf measures them (FontMeasure.LineBreak).
    The reference had five faults of its own, fixed on branches beside the repositories (not pushed): CosmoPdf's
    fix/image-export-text (glyphs filled one contour at a time with the winding reversed, so letters came out as
@@ -83,19 +83,19 @@ dumps (bands, positions, texts) and as pixels.
 5. **ESC/POS.** The page as raster commands, as EscPosExport writes them. Test: the same bytes as CosmoReport's.
    *Done.* src/escpos.cee: the printer reset and 24-dot spacing, each page in ESC * 33 bands, the feeds and the cut.
    The receipt, the 45-item receipt and three A4 pages are CosmoReport's bytes, every one.
-6. **Preview and print in IPos.** A ClayWind view of the pages; the receipt's ESC/POS for the printer once there is a way
+6. **Preview and print in IPos.** A CeeUI view of the pages; the receipt's ESC/POS for the printer once there is a way
    to send it.
    *Done.* IPos (iMurshisoft) shows a saved invoice's Receipt and A4 pages, saves them as PNG and the receipt as
    ESC/POS. RenderOptions.paper draws each band where the engine put it on the whole paper (a page's footer at its
    foot), receipt() packs them as ImageExport does. Text at 90° and 270° is drawn turned (CosmoPdf's ImageExport
-   too). addSystemFamily finds a report's fonts on the system. Sending to a printer waits for ClayWind.
+   too). addSystemFamily finds a report's fonts on the system. Sending to a printer waits for CeeUI.
 7. **MyInvoice.frx and VoucherView.frx.** A4: what they add over the receipt (watermark, PrintOnBottom, the subreport's
    page, more formats, Arabic company lines).
    *Done.* VoucherView's pages, on one page and over two (its header repeated, PrintOn="RepeatedBand", the lines a
    band nested in the voucher's), are CosmoReport's, prepared and in pixels; MyInvoice's were already. preparePages
    takes the time [Date] prints (CosmoReport's Report.Now). A bold or italic face's missing characters come from a
    regular face (CosmoReport's ImageExport too). The pen moves as CosmoFonts' (letters to the next letter, marks off
-   it: ClayWind's ShapedGlyph.advance). IPos prints vouchers.
+   it: CeeUI's ShapedGlyph.advance). IPos prints vouchers.
 8. **PDF.** A PDF writer (pages, text with embedded font subsets, images, vector lines), enough for the invoices; the PDF/A-3
    parts ZATCA needs after that.
    *The PDF is done.* exportPdf (src/pdf_export.cee) is CosmoPdfExport with its defaults: the writer is CosmoPdf's

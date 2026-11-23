@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import claywind;
+import ceeui;
 // Prepared pages as a PDF, as CosmoReport's CosmoPdfExport writes them with its defaults: each page at its paper's
 // size in points, the watermark image, the page border, then each band where the engine put it (its fill, its border,
 // its objects). A text is written as CosmoPdf writes one: Arabic in its presentation forms, wrapped by
@@ -202,7 +202,7 @@ fn colorCmd(c: Color, op: StringView) -> String {
 }
 
 /// The angle's cosine and sine as .NET's Math.Cos and Math.Sin give them: exactly for the quarter turns a report
-/// uses (the double nearest each turn has a cosine or sine a little off zero), else to claywind's series.
+/// uses (the double nearest each turn has a cosine or sine a little off zero), else to ceeui's series.
 struct Turn {
     cos: f64;
     sin: f64;
@@ -1254,7 +1254,7 @@ fn startsWithStrongRtl(text: StringView) -> bool {
     return false;
 }
 
-/// BidiResolver.ReorderForDisplay: the line in visual order (UAX #9, claywind's resolution), the characters of each
+/// BidiResolver.ReorderForDisplay: the line in visual order (UAX #9, ceeui's resolution), the characters of each
 /// right-to-left run reversed and mirrored. A character X9 removes takes the level of the one before it.
 fn reorderForDisplay(text: StringView, rtl: bool) -> String {
     let cps = codePoints(text);

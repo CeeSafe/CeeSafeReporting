@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // A PNG writer: 8-bit RGB rows, filter 0, zlib-deflated with the fixed Huffman codes and LZ77 matches over a 32 KB
-// window (a receipt's long white runs and repeated rows compress well with them). Images are read with claywind's
+// window (a receipt's long white runs and repeated rows compress well with them). Images are read with ceeui's
 // decoder; only writing is needed here.
 
 /// CRC-32 (IEEE, as PNG and zlib use it) of `bytes`, continuing from `crc` (0 to start).

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // ESC/POS bytes against CosmoReport's EscPosExport for the same report and data, byte for byte
 // (tests/expected/escpos/X.data.bin, written by `dotnet RefDump.dll escpos tests/fixtures/X.frx tests/data/data.json Name`).
-import claywind;
+import ceeui;
 
 fn sameEscPos(file: StringView, sourceName: StringView, data: StringView) -> Result<void, TestFailure> {
     var path = copyOf("tests/fixtures/");
