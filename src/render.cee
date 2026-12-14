@@ -173,7 +173,7 @@ impl<region r> Painter<r> {
                 }
             }
             Kind.BarcodeObject => { this.barcode(o, r); }
-            Kind.TableObject => { this.table(o, r.x, r.y); }
+            Kind.TableObject => { this.table(o, r.x, r.y, parentLeft, parentTop); }
             _ => { this.fillAndBorder(o, r); }
         }
     }
@@ -299,7 +299,7 @@ impl<region r> Painter<r> {
 
     /// RenderTable: each cell that a span does not cover, as a text across its columns and down its rows, then the
     /// table's own border.
-    fn table(borrow mut this, t: borrow Component, tableX: i64, tableY: i64) {
+    fn table(borrow mut this, t: borrow Component, tableX: i64, tableY: i64, parentLeft: f32, parentTop: f32) {
         let rows = t.tableRows.length;
         let cols = t.tableColumns.length;
         if (rows == 0 || cols == 0) {
@@ -355,6 +355,14 @@ impl<region r> Painter<r> {
                     h: roundEven(cellH),
                 };
                 this.text(cell, r);
+                // A cell's own objects, at their place in it (TableCell.Draw), as the PDF draws them.
+                if (cell.children.length > 0) {
+                    let left = parentLeft + t.left + round<f32>(curX / this.pxScale);
+                    let top = parentTop + t.top + round<f32>(curY / this.pxScale);
+                    for (child in cell.children.view()) {
+                        this.object(child, left, top);
+                    }
+                }
                 curX += colW;
             }
             curY += (t.tableRows[ri].height as f64) * this.pxScale;
