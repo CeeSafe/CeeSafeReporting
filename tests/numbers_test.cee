@@ -144,3 +144,38 @@ fn unixSecondsAreACalendarTime() -> Result<void, TestFailure> {
     Check.equalI64(31, before.day)?;
     return Check.equalI64(23, before.hour);
 }
+
+fn pictured(text: StringView, f: StringView) -> String => formatComposite(Value.ofDecimal(parseDecimal(text)!), f);
+
+/// string.Format("{0:<picture>}") with sections, as .NET writes them.
+@test
+fn picturesHaveSections() -> Result<void, TestFailure> {
+    let debit = "#,##0.00;(#,##0.00);0.00";
+    let credit = "(#,##0.00);#,##0.00;0.00";
+    Check.equalText(pictured("1234.5", debit).view(), "1,234.50")?;
+    Check.equalText(pictured("-894154.8100", debit).view(), "(894,154.81)")?;
+    Check.equalText(pictured("0.0000", debit).view(), "0.00")?;
+    Check.equalText(pictured("-4985.44", credit).view(), "4,985.44")?;
+    Check.equalText(pictured("230", credit).view(), "(230.00)")?;
+    // Rounds to zero by its section: zero's section.
+    Check.equalText(pictured("-0.001", debit).view(), "0.00")?;
+    // An empty negative section: the first, with the sign.
+    Check.equalText(pictured("-12.5", "0.0;;zero").view(), "-12.5")?;
+    Check.equalText(pictured("0", "0.0;;zero").view(), "zero")?;
+    // Two sections: zero is the first's.
+    Check.equalText(pictured("0", "0.0;[0.0]").view(), "0.0")?;
+    Check.equalText(pictured("-3", "0.0;[0.0]").view(), "[3.0]")?;
+    // A quoted ';' does not split.
+    Check.equalText(pictured("7", "0' ;'").view(), "7 ;")?;
+    // One section keeps its behaviour.
+    return Check.equalText(pictured("-1234.567", "#,##0.00").view(), "-1,234.57");
+}
+
+@test
+fn systemColoursAreWindowsDefaults() -> Result<void, TestFailure> {
+    let c = parseColor("Highlight", Color.transparent());
+    Check.equalU64(0x78, c.g as u64)?;
+    Check.equalU64(0xD7, c.b as u64)?;
+    let w = parseColor("highlighttext", Color.transparent());
+    return Check.equalU64(0xFF, w.r as u64);
+}

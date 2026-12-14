@@ -317,8 +317,30 @@ public fn parseColor(text: StringView, otherwise: Color) -> Color {
             return Color.ofRgb(WEB_COLOR_VALUES[k]);
         }
     }
+    // The system colours (KnownColor), as Windows 10's default theme has them.
+    for (k in 0..SYSTEM_COLOR_COUNT) {
+        if (sameIgnoringCase(s, SYSTEM_COLOR_NAMES[k])) {
+            return Color.ofRgb(SYSTEM_COLOR_VALUES[k]);
+        }
+    }
     return otherwise;
 }
+
+const SYSTEM_COLOR_COUNT: usize = 33;
+const SYSTEM_COLOR_NAMES: [StringView; 33] = [
+    "ActiveBorder", "ActiveCaption", "ActiveCaptionText", "AppWorkspace", "ButtonFace", "ButtonHighlight",
+    "ButtonShadow", "Control", "ControlDark", "ControlDarkDark", "ControlLight", "ControlLightLight", "ControlText",
+    "Desktop", "GradientActiveCaption", "GradientInactiveCaption", "GrayText", "Highlight", "HighlightText",
+    "HotTrack", "InactiveBorder", "InactiveCaption", "InactiveCaptionText", "Info", "InfoText", "Menu", "MenuBar",
+    "MenuHighlight", "MenuText", "ScrollBar", "Window", "WindowFrame", "WindowText",
+];
+const SYSTEM_COLOR_VALUES: [u32; 33] = [
+    0xB4B4B4, 0x99B4D1, 0x000000, 0xABABAB, 0xF0F0F0, 0xFFFFFF,
+    0xA0A0A0, 0xF0F0F0, 0xA0A0A0, 0x696969, 0xE3E3E3, 0xFFFFFF, 0x000000,
+    0x000000, 0xB9D1EA, 0xD7E4F2, 0x6D6D6D, 0x0078D7, 0xFFFFFF,
+    0x0066CC, 0xF4F7FC, 0xBFCDDB, 0x000000, 0xFFFFE1, 0x000000, 0xF0F0F0, 0xF0F0F0,
+    0x3399FF, 0x000000, 0xC8C8C8, 0xFFFFFF, 0x646464, 0x000000,
+];
 
 /// "Left, Top" or "All" (FrxFormatParser.ParseBorderLines): names it does not know add nothing.
 public fn parseBorderLines(text: StringView) -> u32 {

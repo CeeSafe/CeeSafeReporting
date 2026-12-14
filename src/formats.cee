@@ -169,22 +169,84 @@ public fn formatComposite(v: borrow Value, f: StringView) -> String {
     return formatPicture(v, f);
 }
 
-/// A custom numeric format ("#,##0.00", "0.###"): one section, digits '0' and '#', a point, group commas, '%',
-/// literals in quotes or after '\'. More sections and exponents are not read: the value's ToString then.
+/// A custom numeric format ("#,##0.00", "0.###", "#,##0.00;(#,##0.00);0.00"): digits '0' and '#', a point, group
+/// commas, '%', literals in quotes or after '\', and up to three sections split by ';' (the positive and zero values',
+/// the negative ones' written without their sign, and zero's; an empty one is the first's, a negative value then with
+/// its sign; a value that rounds to zero by its section is zero's). Exponents are not read: the value's ToString then.
 fn formatPicture(v: borrow Value, f: StringView) -> String {
-    let b = f.bytes();
-    var hasSection = false;
-    var hasExponent = false;
-    for (c in b) {
-        if (c == ';') {
-            hasSection = true;
+    let parts = pictureSections(f.bytes());
+    if (parts.length == 1) {
+        return pictureSection(v, f, true).text;
+    }
+    let negative = match (v.kind) {
+        ValueKind.Decimal => v.dec.negative && !v.dec.isZero(),
+        ValueKind.Int => v.i < 0,
+        _ => (v.toDouble() ?? 0.0) < 0.0,
+    };
+    let useNegative = negative && parts[1].length > 0;
+    let chosen = if (useNegative) pictureSection(v, parts[1].view(), false) else pictureSection(v, parts[0].view(), true);
+    if (chosen.zero && parts.length >= 3 && parts[2].length > 0) {
+        return pictureSection(v, parts[2].view(), false).text;
+    }
+    return chosen.text;
+}
+
+/// A picture's sections: split at each ';' that is not quoted or escaped, at most three.
+fn pictureSections(b: Slice<u8>) -> Vector<String> {
+    var parts = Vector<String>.create();
+    var run = Vector<u8>.create();
+    var quote: u8 = 0;
+    var k: usize = 0;
+    while (k < b.length) {
+        let c = b[k];
+        if (quote != 0) {
+            if (c == quote) {
+                quote = 0;
+            }
+        } else if (c == '"' || c == 0x27) {
+            quote = c;
+        } else if (c == '\\' && k + 1 < b.length) {
+            let _ = run.push(c);
+            k += 1;
+        } else if (c == ';' && parts.length < 2) {
+            parts.push(stringOf(run.view()));
+            run.clear();
+            k += 1;
+            continue;
         }
-        if (c == 'E' || c == 'e') {
+        let _ = run.push(b[k]);
+        k += 1;
+    }
+    parts.push(stringOf(run.view()));
+    return parts;
+}
+
+/// A section's text, and whether the number it writes is zero.
+struct PictureText {
+    text: String;
+    zero: bool;
+}
+
+/// One section of a picture; `signed`: a negative value gets its '-'.
+fn pictureSection(v: borrow Value, f: StringView, signed: bool) -> PictureText {
+    let b = f.bytes();
+    // An exponent is 'E' or 'e' followed by '0', '+' or '-' outside quotes; otherwise the letter is a literal.
+    var hasExponent = false;
+    var quoted: u8 = 0;
+    for (k in 0..b.length) {
+        let c = b[k];
+        if (quoted != 0) {
+            if (c == quoted) {
+                quoted = 0;
+            }
+        } else if (c == '"' || c == 0x27) {
+            quoted = c;
+        } else if ((c == 'E' || c == 'e') && k + 1 < b.length && (b[k + 1] == '0' || b[k + 1] == '+' || b[k + 1] == '-')) {
             hasExponent = true;
         }
     }
-    if (hasSection || hasExponent) {
-        return v.text();
+    if (hasExponent) {
+        return PictureText { text: v.text(), zero: false };
     }
     // The picture's parts: digit places before and after the point, grouping, percent.
     var before = 0i64;
@@ -233,7 +295,11 @@ fn formatPicture(v: borrow Value, f: StringView) -> String {
     }
     let first = match (firstDigit) {
         Some(i) => i,
-        null => { return copyOf(f); }
+        null => {
+            var literal = String.create();
+            appendLiterals(mut literal, b);
+            return PictureText { text: literal, zero: false };
+        }
     };
     var number: f64 = v.toDouble() ?? 0.0;
     if (percent) {
@@ -301,13 +367,13 @@ fn formatPicture(v: borrow Value, f: StringView) -> String {
     }
     var out = String.create();
     // The sign first, then the literals before the first place, the number, and those after the last.
-    if (negative && !allZero) {
+    if (signed && negative && !allZero) {
         let _ = out.append("-");
     }
     appendLiterals(mut out, b[0..first]);
     let _ = out.append(StringView.fromUtf8(body.view()) ?? "");
     appendLiterals(mut out, b[lastDigit + 1..]);
-    return out;
+    return PictureText { text: out, zero: allZero };
 }
 
 /// The literal characters of a picture's part: quoted text, '\'-escaped characters, '%', and any that is not a place,
