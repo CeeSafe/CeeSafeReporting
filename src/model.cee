@@ -438,6 +438,12 @@ public struct Report {
     public parameterValues: Vector<Value>;
     public scriptText: String;
     public pages: Vector<ReportPage>;
+    /// The culture its dates are written in: the invariant one unless the caller sets it, as FastReport wrote them
+    /// in the thread's CurrentCulture.
+    public culture: DateCulture;
+    /// Whether an expression's + - * / are worked out, as FastReport's C# does; CosmoReport does not (the value is
+    /// then none), so it is off unless the caller sets it.
+    public arithmetic: bool;
 }
 
 /// Why a report file could not be read.
@@ -466,6 +472,8 @@ public fn loadReport(bytes: Slice<u8>) -> Result<Report, LoadError> {
             modified: copyOf(a.str("ReportInfo.Modified")),
             language: copyOf(a.str("ReportInfo.Language")),
         },
+        culture: DateCulture.Invariant,
+        arithmetic: false,
         totals: Vector<Total>.create(),
         schema: Schema.read(root),
         parameterNames: Vector<String>.create(),

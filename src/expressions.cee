@@ -409,6 +409,12 @@ public struct Evaluator<region r> {
         if (isSingleBracketedToken(e)) {
             e = inner(e);
         }
+        if (this.report.arithmetic) {
+            match (this.arithmetic(e)) {
+                Some(v) => { return v; }
+                null => {}
+            }
+        }
         // System variables, their case not minded.
         let s = this.state;
         if (sameIgnoringCase(e, "Page") || sameIgnoringCase(e, "Page#") || sameIgnoringCase(e, "PageN")) {
@@ -522,6 +528,22 @@ public struct Evaluator<region r> {
             }
         }
         return Value.none();
+    }
+
+    /// `a + b`, `a - b`, `a * b`, `a / b` and `(a)` at the top level (when the report's `arithmetic` is on), as C#
+    /// computes them in a report's expression:
+    /// the last + or - first (they bind loosest, left to right), then * or /. An operator counts only between operands
+    /// that are bracketed, parenthesized or numbers, so a name with a '-' in it is not split. Decimals and integers
+    /// add and subtract exactly; a string and + join texts; null is 0.
+    fn arithmetic(borrow this, e: StringView) -> Value? {
+        let b = e.bytes();
+        if (b.length >= 2 && b[0] == '(' && parenSpansToEnd(b, 0)) {
+            return this.argument(StringView.fromUtf8(b[1..b.length - 1]) ?? "");
+        }
+        let at = arithmeticOperator(b, true) ?? arithmeticOperator(b, false) ?? { return null; };
+        let left = this.argument(StringView.fromUtf8(b[0..at]) ?? "");
+        let right = this.argument(StringView.fromUtf8(b[at + 1..]) ?? "");
+        return Some(applyArithmetic(left, right, b[at]));
     }
 
     /// Sum(x), Count(x)... (AggregateFunctionRegex, its case not minded), as FindAggregateValue finds a band's.
@@ -648,10 +670,10 @@ public struct Evaluator<region r> {
             }
             let format = if (args.length >= 2) this.argument(args[1].view()).text() else copyOf("g");
             if (v.kind == ValueKind.Date) {
-                return Value.ofString(formatDateTime(v.date, format.view()));
+                return Value.ofString(formatDateTimeIn(v.date, format.view(), this.report.culture));
             }
             return match (parseDateTime(v.text().view())) {
-                Some(dt) => Value.ofString(formatDateTime(dt, format.view())),
+                Some(dt) => Value.ofString(formatDateTimeIn(dt, format.view(), this.report.culture)),
                 null => Value.ofString(v.text()),
             };
         }
@@ -712,6 +734,10 @@ public struct Evaluator<region r> {
         return this.evaluate(a);
     }
 
+    /// A value as its text shows it: a date by ToString() in the report's culture, anything else as `text`.
+    fn shown(borrow this, v: borrow Value) -> String =>
+        if (v.kind == ValueKind.Date) formatDateTimeIn(v.date, "G", this.report.culture) else v.text();
+
     /// EvaluateBool.
     public fn evaluateBool(borrow this, expression: StringView) -> bool => toBool(this.argument(expression));
 
@@ -724,14 +750,15 @@ public struct Evaluator<region r> {
         let segments = parseSegments(text);
         if (segments.length == 1 && segments[0].expression) {
             let v = this.evaluate(segments[0].text.view());
-            return if (format.kind != FormatKind.None) formatValue(format, v) else v.text();
+            return if (format.kind != FormatKind.None) formatValueIn(format, v, this.report.culture)
+                else this.shown(v);
         }
         var out = String.create();
         for (s in segments.view()) {
             if (s.expression) {
                 let v = this.evaluate(s.text.view());
-                let piece = if (format.kind != FormatKind.None && !v.isNull() && v.kind != ValueKind.Str) formatValue(format, v)
-                    else v.text();
+                let piece = if (format.kind != FormatKind.None && !v.isNull() && v.kind != ValueKind.Str)
+                    formatValueIn(format, v, this.report.culture) else this.shown(v);
                 let _ = out.append(piece.view());
             } else {
                 let _ = out.append(s.text.view());
@@ -739,6 +766,118 @@ public struct Evaluator<region r> {
         }
         return out;
     }
+}
+
+/// The last top-level + or - (`additive`) or * or / between two operands, outside quotes, parentheses and brackets;
+/// a sign (with no operand before it) is not one.
+fn arithmeticOperator(b: Slice<u8>, additive: bool) -> usize? {
+    var parens = 0;
+    var brackets = 0;
+    var quote: u8 = 0;
+    var found: usize? = null;
+    for (i in 0..b.length) {
+        let c = b[i];
+        if (quote != 0) {
+            if (c == quote) {
+                quote = 0;
+            }
+            continue;
+        }
+        if (c == '"' || c == 0x27) {
+            quote = c;
+        } else if (c == '(') {
+            parens += 1;
+        } else if (c == ')') {
+            parens -= 1;
+        } else if (c == '[') {
+            brackets += 1;
+        } else if (c == ']') {
+            brackets -= 1;
+        } else if (parens == 0 && brackets == 0 && i > 0 && i + 1 < b.length) {
+            let isOp = if (additive) c == '+' || c == '-' else c == '*' || c == '/';
+            if (isOp && endsOperand(b[0..i]) && startsOperand(b[i + 1..])) {
+                found = i;
+            }
+        }
+    }
+    return found;
+}
+
+/// Whether `b`, spaces trimmed, ends as an operand does: a bracket, a parenthesis, a quote or a digit.
+fn endsOperand(b: Slice<u8>) -> bool {
+    var k = b.length;
+    while (k > 0 && b[k - 1] == ' ') {
+        k -= 1;
+    }
+    if (k == 0) {
+        return false;
+    }
+    let c = b[k - 1];
+    return c == ']' || c == ')' || c == '"' || c == 0x27 || (c >= '0' && c <= '9');
+}
+
+/// Whether `b`, spaces trimmed, starts as an operand does: a bracket, a parenthesis, a quote, a digit or a sign.
+fn startsOperand(b: Slice<u8>) -> bool {
+    var k: usize = 0;
+    while (k < b.length && b[k] == ' ') {
+        k += 1;
+    }
+    if (k == b.length) {
+        return false;
+    }
+    let c = b[k];
+    return c == '[' || c == '(' || c == '"' || c == 0x27 || c == '-' || (c >= '0' && c <= '9');
+}
+
+/// A value as a decimal, when it is a number C# would keep exact (decimal or integer; null is 0).
+fn exactOf(v: borrow Value) -> Decimal? => match (v.kind) {
+    ValueKind.Decimal => v.dec,
+    ValueKind.Int => parseDecimal(v.text().view()),
+    ValueKind.Null => Decimal.zero(),
+    _ => null,
+};
+
+fn applyArithmetic(a: Value, b: Value, op: u8) -> Value {
+    if (op == '+' && (a.kind == ValueKind.Str || b.kind == ValueKind.Str)) {
+        var t = a.text();
+        let _ = t.append(b.text().view());
+        return Value.ofString(t);
+    }
+    if (a.kind == ValueKind.Int && b.kind == ValueKind.Int && op != '/') {
+        return Value.ofInt(if (op == '+') a.i.wrappingAdd(b.i) else if (op == '-') a.i.wrappingSub(b.i)
+            else a.i.wrappingMul(b.i));
+    }
+    if (op == '+' || op == '-') {
+        match (exactOf(a)) {
+            Some(x) => {
+                match (exactOf(b)) {
+                    Some(y) => {
+                        var negated = y;
+                        if (op == '-' && !y.isZero()) {
+                            negated.negative = !y.negative;
+                        }
+                        match (addDecimal(x, negated)) {
+                            Some(sum) => { return Value.ofDecimal(sum); }
+                            null => {}
+                        }
+                    }
+                    null => {}
+                }
+            }
+            null => {}
+        }
+    }
+    let x = a.toDouble() ?? 0.0;
+    let y = b.toDouble() ?? 0.0;
+    let r = if (op == '+') x + y else if (op == '-') x - y else if (op == '*') x * y else x / y;
+    let decimals = a.kind == ValueKind.Decimal || b.kind == ValueKind.Decimal;
+    if (decimals) {
+        match (decimalFromDouble(r)) {
+            Some(d) => { return Value.ofDecimal(d); }
+            null => {}
+        }
+    }
+    return Value.ofDouble(r);
 }
 
 /// An operator found at the top level of a comparison.

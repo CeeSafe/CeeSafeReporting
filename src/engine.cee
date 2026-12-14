@@ -1436,6 +1436,10 @@ impl<region r> Engine<r> {
             if (lastDot == 0 || src == null || v.isNull()) {
                 v = e.evaluate(expr);
             }
+            // An expression of several parts ([In]-[Out]) worked out whole, when the report does arithmetic.
+            if (this.report.arithmetic && !isSingleBracketedToken(trimmed(t.expression.view()))) {
+                v = e.evaluate(t.expression.view());
+            }
             let totalType = t.totalType;
             addToTotal(mut this.state.totals[i], totalType, v);
         }

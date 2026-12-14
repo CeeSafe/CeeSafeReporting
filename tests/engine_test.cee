@@ -99,3 +99,23 @@ fn theVoucherPagesAreCosmoReports() -> Result<void, TestFailure> =>
 @test
 fn aLongVoucherRunsOverPagesAsCosmoReports() -> Result<void, TestFailure> =>
     samePages("VoucherView", "Voucher", "tests/data/voucher30.json", "tests/expected/VoucherView.prepared30.txt");
+
+/// A total of [T.In]-[T.Out]: each row's difference added, when the report does arithmetic.
+@test
+fn aTotalOfADifferenceAddsDifferences() -> Result<void, TestFailure> {
+    let frx = "<?xml version=\"1.0\" encoding=\"utf-8\"?><Report><Dictionary><TableDataSource Name=\"T\" ReferenceName=\"T\" DataType=\"System.Int32\" Enabled=\"true\"><Column Name=\"In\" DataType=\"System.Decimal\"/><Column Name=\"Out\" DataType=\"System.Decimal\"/></TableDataSource><Total Name=\"Bal\" Expression=\"[T.In]-[T.Out]\" Evaluator=\"Data1\" PrintOn=\"ReportSummary1\"/></Dictionary><ReportPage Name=\"Page1\"><DataBand Name=\"Data1\" Width=\"718.2\" Height=\"18.9\" DataSource=\"T\"/><ReportSummaryBand Name=\"ReportSummary1\" Top=\"30\" Width=\"718.2\" Height=\"18.9\"><TextObject Name=\"Sum\" Width=\"94.5\" Height=\"18.9\" Text=\"[Bal]\"/></ReportSummaryBand></ReportPage></Report>";
+    var report = match (loadReport(frx.bytes())) {
+        Ok(r) => r,
+        Err(_) => { return Err(TestFailure.create("the report did not load")); }
+    };
+    report.arithmetic = true;
+    let root = parseXml(frx.bytes())!;
+    var data = DataSet.create(Schema.read(root));
+    match (data.register("T", "[{\"In\":\"1.5\",\"Out\":\"3\"},{\"In\":\"5\",\"Out\":\"0.25\"}]".bytes())) {
+        Ok() => {}
+        Err(_) => { return Err(TestFailure.create("the data did not read")); }
+    }
+    let pages = preparePages(report, data, Handlers.create(), NewlinesOnly.create(), testNow());
+    let got = dumpPrepared(report, pages);
+    return Check.isTrue(got.view().contains("text=\"3.25\""), "the total is 1.5-3 + 5-0.25");
+}

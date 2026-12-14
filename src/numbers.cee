@@ -845,6 +845,37 @@ const MONTH_NAMES: [StringView; 12] = [
     "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December",
 ];
 const DAY_NAMES: [StringView; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const ARABIC_DAY_NAMES: [StringView; 7] = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+const ARABIC_MONTH_NAMES: [StringView; 12] = [
+    "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر",
+];
+
+/// The culture a report's dates are written in (the thread's CurrentCulture when FastReport ran it).
+public enum DateCulture {
+    /// The invariant culture's: "MM/dd/yyyy", English names, AM and PM.
+    Invariant,
+    /// ar-SA with the Gregorian calendar and "dd/MM/yyyy" short dates, as an app that set its culture so (as .NET
+    /// Framework 4.8 gives it: "dd MMMM, yyyy", "hh:mm:ss tt", ص and م, the Arabic day and Gregorian month names;
+    /// abbreviated names are the full ones).
+    ArabicGregorian,
+}
+
+/// A standard date format's pattern in `culture` ("" when `f` is none).
+fn standardPattern(f: StringView, culture: DateCulture) -> StringView {
+    if (f == "s") {
+        return "yyyy'-'MM'-'dd'T'HH':'mm':'ss";
+    }
+    return match (culture) {
+        DateCulture.Invariant => if (f == "d") "MM/dd/yyyy" else if (f == "D") "dddd, dd MMMM yyyy" else if (f == "t") "HH:mm"
+            else if (f == "T") "HH:mm:ss" else if (f == "g") "MM/dd/yyyy HH:mm" else if (f == "G") "MM/dd/yyyy HH:mm:ss"
+            else if (f == "f") "dddd, dd MMMM yyyy HH:mm" else if (f == "F") "dddd, dd MMMM yyyy HH:mm:ss"
+            else if (f == "M" || f == "m") "MMMM dd" else if (f == "Y" || f == "y") "yyyy MMMM" else "",
+        DateCulture.ArabicGregorian => if (f == "d") "dd/MM/yyyy" else if (f == "D") "dd MMMM, yyyy" else if (f == "t") "hh:mm tt"
+            else if (f == "T") "hh:mm:ss tt" else if (f == "g") "dd/MM/yyyy hh:mm tt" else if (f == "G") "dd/MM/yyyy hh:mm:ss tt"
+            else if (f == "f") "dd MMMM, yyyy hh:mm tt" else if (f == "F") "dd MMMM, yyyy hh:mm:ss tt"
+            else if (f == "M" || f == "m") "dd MMMM" else if (f == "Y" || f == "y") "MMMM, yyyy" else "",
+    };
+}
 
 fn padded(out: borrow mut String, v: i64, width: usize) {
     var s = String.create();
@@ -860,22 +891,41 @@ fn padded(out: borrow mut String, v: i64, width: usize) {
 /// DateTime.ToString(format) in the invariant culture: a standard format ("d", "D", "t", "T", "g", "G", "f", "F", "s",
 /// "M", "Y"; "" is "G") or a custom one (d dd ddd dddd, M MM MMM MMMM, y yy yyy yyyy, h hh H HH, m mm, s ss, f to fffffff,
 /// F to FFFFFFF, t tt, '...' and "..." literally, \x, and / and : as themselves).
-public fn formatDateTime(dt: borrow DateTime, format: StringView) -> String {
+public fn formatDateTime(dt: borrow DateTime, format: StringView) -> String =>
+    formatDateTimeIn(dt, format, DateCulture.Invariant);
+
+/// DateTime.ToString(format, culture): formatDateTime's formats with `culture`'s patterns, names and AM/PM.
+public fn formatDateTimeIn(dt: borrow DateTime, format: StringView, culture: DateCulture) -> String {
     let f = if (format.length == 0) "G" else format;
     if (f.length == 1) {
-        let standard = if (f == "d") "MM/dd/yyyy" else if (f == "D") "dddd, dd MMMM yyyy" else if (f == "t") "HH:mm"
-            else if (f == "T") "HH:mm:ss" else if (f == "g") "MM/dd/yyyy HH:mm" else if (f == "G") "MM/dd/yyyy HH:mm:ss"
-            else if (f == "f") "dddd, dd MMMM yyyy HH:mm" else if (f == "F") "dddd, dd MMMM yyyy HH:mm:ss"
-            else if (f == "s") "yyyy'-'MM'-'dd'T'HH':'mm':'ss" else if (f == "M" || f == "m") "MMMM dd"
-            else if (f == "Y" || f == "y") "yyyy MMMM" else "";
+        let standard = standardPattern(f, culture);
         if (standard.length > 0) {
-            return customDateTime(dt, standard);
+            return customDateTime(dt, standard, culture);
         }
     }
-    return customDateTime(dt, f);
+    return customDateTime(dt, f, culture);
 }
 
-fn customDateTime(dt: borrow DateTime, f: StringView) -> String {
+/// The first `n` characters (code points) of `text`.
+fn firstChars(text: StringView, n: usize) -> StringView {
+    let b = text.bytes();
+    var count: usize = 0;
+    var k: usize = 0;
+    while (k < b.length && count < n) {
+        k += 1;
+        while (k < b.length && (b[k] & 0xC0) == 0x80) {
+            k += 1;
+        }
+        count += 1;
+    }
+    return StringView.fromUtf8(b[0..k]) ?? "";
+}
+
+fn customDateTime(dt: borrow DateTime, f: StringView, culture: DateCulture) -> String {
+    let arabic = match (culture) {
+        DateCulture.Invariant => false,
+        DateCulture.ArabicGregorian => true,
+    };
     var out = String.create();
     let b = f.bytes();
     var k: usize = 0;
@@ -890,22 +940,21 @@ fn customDateTime(dt: borrow DateTime, f: StringView) -> String {
                 appendInt(mut out, dt.day);
             } else if (run == 2) {
                 padded(mut out, dt.day, 2);
-            } else if (run == 3) {
-                let name = DAY_NAMES[truncate<usize>(dayOfWeek(dt))].bytes();
-                let _ = out.append(StringView.fromUtf8(name[0..3]) ?? "");
             } else {
-                let _ = out.append(DAY_NAMES[truncate<usize>(dayOfWeek(dt))]);
+                let w = truncate<usize>(dayOfWeek(dt));
+                // The Arabic abbreviations are the full names.
+                let name = if (arabic) ARABIC_DAY_NAMES[w] else DAY_NAMES[w];
+                let _ = out.append(if (run == 3 && !arabic) firstChars(name, 3) else name);
             }
         } else if (c == 'M') {
             if (run == 1) {
                 appendInt(mut out, dt.month);
             } else if (run == 2) {
                 padded(mut out, dt.month, 2);
-            } else if (run == 3) {
-                let name = MONTH_NAMES[truncate<usize>(dt.month - 1)].bytes();
-                let _ = out.append(StringView.fromUtf8(name[0..3]) ?? "");
             } else {
-                let _ = out.append(MONTH_NAMES[truncate<usize>(dt.month - 1)]);
+                let m = truncate<usize>(dt.month - 1);
+                let name = if (arabic) ARABIC_MONTH_NAMES[m] else MONTH_NAMES[m];
+                let _ = out.append(if (run == 3 && !arabic) firstChars(name, 3) else name);
             }
         } else if (c == 'y') {
             if (run <= 2) {
@@ -942,8 +991,8 @@ fn customDateTime(dt: borrow DateTime, f: StringView) -> String {
                 let _ = out.append(s.view());
             }
         } else if (c == 't') {
-            let marker = if (dt.hour < 12) "AM" else "PM";
-            let _ = out.append(if (run == 1) StringView.fromUtf8(marker.bytes()[0..1]) ?? "" else marker);
+            let marker = if (arabic) (if (dt.hour < 12) "ص" else "م") else if (dt.hour < 12) "AM" else "PM";
+            let _ = out.append(if (run == 1) firstChars(marker, 1) else marker);
         } else if (c == 0x27 || c == '"') {
             // A quoted literal, to the matching quote.
             var j = k + 1;

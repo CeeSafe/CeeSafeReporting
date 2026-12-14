@@ -179,3 +179,21 @@ fn systemColoursAreWindowsDefaults() -> Result<void, TestFailure> {
     let w = parseColor("highlighttext", Color.transparent());
     return Check.equalU64(0xFF, w.r as u64);
 }
+
+/// DateTime.ToString in ar-SA with the Gregorian calendar and dd/MM/yyyy, as .NET Framework 4.8 wrote 2025-08-01
+/// 14:05:09 (an app's MyCulture, read on Windows).
+@test
+fn datesInArabicAreDotNetFrameworks() -> Result<void, TestFailure> {
+    let dt = DateTime { year: 2025, month: 8, day: 1, hour: 14, minute: 5, second: 9, ticks: 0 };
+    let ar = DateCulture.ArabicGregorian;
+    let formats: [StringView; 15] = ["d", "D", "t", "T", "g", "G", "f", "F", "M", "Y", "ddd", "dddd", "MMM", "MMMM", "tt"];
+    let wanted: [StringView; 15] = ["01/08/2025", "01 أغسطس, 2025", "02:05 م", "02:05:09 م", "01/08/2025 02:05 م",
+        "01/08/2025 02:05:09 م", "01 أغسطس, 2025 02:05 م", "01 أغسطس, 2025 02:05:09 م", "01 أغسطس", "أغسطس, 2025",
+        "الجمعة", "الجمعة", "أغسطس", "أغسطس", "م"];
+    for (k in 0..15usize) {
+        Check.equalText(wanted[k], formatDateTimeIn(dt, formats[k], ar).view())?;
+    }
+    // The invariant culture's stays.
+    Check.equalText("08/01/2025", formatDateTime(dt, "d").view())?;
+    return Check.equalText("Fri", formatDateTime(dt, "ddd").view());
+}

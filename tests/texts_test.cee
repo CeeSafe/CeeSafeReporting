@@ -204,3 +204,40 @@ fn expressionsFunctionsAndPicturesAreCosmoReports() -> Result<void, TestFailure>
     }
     return Ok();
 }
+
+fn withParameter(report: borrow mut Report, name: StringView, v: Value) {
+    let _ = report.parameterNames.push(copyOf(name));
+    let _ = report.parameterValues.push(v);
+}
+
+fn decimalOf(text: StringView) -> Value => Value.ofDecimal(parseDecimal(text)!);
+
+/// Arithmetic in an expression, as C# computes it ([QuantityIn]-[QuantityOut], a Total's expression).
+@test
+fn expressionsDoArithmetic() -> Result<void, TestFailure> {
+    let frx = "<?xml version=\"1.0\" encoding=\"utf-8\"?><Report><ReportPage Name=\"Page1\"/></Report>";
+    var report = match (loadReport(frx.bytes())) {
+        Ok(r) => r,
+        Err(_) => { return Err(TestFailure.create("the report did not load")); }
+    };
+    withParameter(mut report, "In", decimalOf("0.0000"));
+    report.arithmetic = true;
+    withParameter(mut report, "Out", decimalOf("51.2500"));
+    withParameter(mut report, "Count", Value.ofInt(3));
+    withParameter(mut report, "Name", Value.ofStr("Item"));
+    let root = parseXml(frx.bytes())!;
+    let data = DataSet.create(Schema.read(root));
+    let state = EvalState.create(report);
+    let e = Evaluator.of(report, data, state);
+    Check.equalText("-51.2500", e.evaluate("[In]-[Out]").text().view())?;
+    Check.equalText("-51.2500", e.evaluate("[In] - [Out]").text().view())?;
+    Check.equalText("102.5", e.evaluate("([In]+[Out])*2").text().view())?;
+    // Left to right: 10 - 3 - 2.
+    Check.equalText("5", e.evaluate("10-[Count]-2").text().view())?;
+    Check.equalText("6", e.evaluate("[Count]*2").text().view())?;
+    Check.equalText("Item: 3", e.evaluate("[Name] + \": \" + [Count]").text().view())?;
+    // A comparison over sums.
+    Check.isTrue(e.evaluateBool("[In]-[Out] < 0"), "a negative difference")?;
+    // A name with '-' is not split.
+    return Check.isTrue(e.evaluate("No-Such").isNull(), "an unknown name is null");
+}

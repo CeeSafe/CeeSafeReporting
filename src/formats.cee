@@ -14,7 +14,10 @@ fn tryToDouble(v: borrow Value) -> f64? {
 }
 
 /// FormatValue of `format` on `v`.
-public fn formatValue(format: borrow Format, v: borrow Value) -> String {
+public fn formatValue(format: borrow Format, v: borrow Value) -> String => formatValueIn(format, v, DateCulture.Invariant);
+
+/// formatValue with dates written in `culture`.
+public fn formatValueIn(format: borrow Format, v: borrow Value, culture: DateCulture) -> String {
     match (format.kind) {
         FormatKind.None => { return v.text(); }
         FormatKind.Number => {
@@ -69,7 +72,7 @@ public fn formatValue(format: borrow Format, v: borrow Value) -> String {
         }
         FormatKind.Date | FormatKind.Time => {
             if (v.kind == ValueKind.Date) {
-                return formatDateTime(v.date, format.formatString.view());
+                return formatDateTimeIn(v.date, format.formatString.view(), culture);
             }
             return v.text();
         }
@@ -85,7 +88,7 @@ public fn formatValue(format: borrow Format, v: borrow Value) -> String {
                 return v.text();
             }
             if (v.kind == ValueKind.Date) {
-                return formatDateTime(v.date, f);
+                return formatDateTimeIn(v.date, f, culture);
             }
             return formatComposite(v, f);
         }
@@ -209,7 +212,7 @@ fn pictureSections(b: Slice<u8>) -> Vector<String> {
             let _ = run.push(c);
             k += 1;
         } else if (c == ';' && parts.length < 2) {
-            parts.push(stringOf(run.view()));
+            let _ = parts.push(stringOf(run.view()));
             run.clear();
             k += 1;
             continue;
@@ -217,7 +220,7 @@ fn pictureSections(b: Slice<u8>) -> Vector<String> {
         let _ = run.push(b[k]);
         k += 1;
     }
-    parts.push(stringOf(run.view()));
+    let _ = parts.push(stringOf(run.view()));
     return parts;
 }
 
