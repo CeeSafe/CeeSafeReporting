@@ -644,8 +644,12 @@ public struct Evaluator<region r> {
                 return Value.ofStr("");
             }
             let x = toDouble(v);
-            return Value.ofString(if (sameIgnoringCase(name, "FormatNumber")) formatN(x, digits, NumberStyle.invariant())
-                else formatC(x, digits, CurrencyStyle.invariant()));
+            var style = NumberStyle.invariant();
+            style.framework = this.report.framework;
+            var money = CurrencyStyle.invariant();
+            money.framework = this.report.framework;
+            return Value.ofString(if (sameIgnoringCase(name, "FormatNumber")) formatN(x, digits, style)
+                else formatC(x, digits, money));
         }
         if (sameIgnoringCase(name, "FormatPercent")) {
             if (args.length < 1) {
@@ -656,7 +660,9 @@ public struct Evaluator<region r> {
             if (v.isNull()) {
                 return Value.ofStr("");
             }
-            var t = formatN(toDouble(v) * 100.0, digits, NumberStyle.invariant());
+            var style = NumberStyle.invariant();
+            style.framework = this.report.framework;
+            var t = formatN(toDouble(v) * 100.0, digits, style);
             let _ = t.append("%");
             return Value.ofString(t);
         }
@@ -750,7 +756,7 @@ public struct Evaluator<region r> {
         let segments = parseSegments(text);
         if (segments.length == 1 && segments[0].expression) {
             let v = this.evaluate(segments[0].text.view());
-            return if (format.kind != FormatKind.None) formatValueIn(format, v, this.report.culture)
+            return if (format.kind != FormatKind.None) formatValueIn(format, v, this.report.culture, this.report.framework)
                 else this.shown(v);
         }
         var out = String.create();
@@ -758,7 +764,7 @@ public struct Evaluator<region r> {
             if (s.expression) {
                 let v = this.evaluate(s.text.view());
                 let piece = if (format.kind != FormatKind.None && !v.isNull() && v.kind != ValueKind.Str)
-                    formatValueIn(format, v, this.report.culture) else this.shown(v);
+                    formatValueIn(format, v, this.report.culture, this.report.framework) else this.shown(v);
                 let _ = out.append(piece.view());
             } else {
                 let _ = out.append(s.text.view());

@@ -14,10 +14,15 @@ fn tryToDouble(v: borrow Value) -> f64? {
 }
 
 /// FormatValue of `format` on `v`.
-public fn formatValue(format: borrow Format, v: borrow Value) -> String => formatValueIn(format, v, DateCulture.Invariant);
+public fn formatValue(format: borrow Format, v: borrow Value) -> String =>
+    formatValueIn(format, v, DateCulture.Invariant, false);
 
-/// formatValue with dates written in `culture`.
-public fn formatValueIn(format: borrow Format, v: borrow Value, culture: DateCulture) -> String {
+/// formatValue with dates written in `culture` and, `framework`, numbers rounded as .NET Framework (Report.framework).
+public fn formatValueIn(format: borrow Format, v: borrow Value, culture: DateCulture, framework: bool) -> String {
+    var invariant = NumberStyle.invariant();
+    invariant.framework = framework;
+    var invariantMoney = CurrencyStyle.invariant();
+    invariantMoney.framework = framework;
     match (format.kind) {
         FormatKind.None => { return v.text(); }
         FormatKind.Number => {
@@ -29,12 +34,13 @@ public fn formatValueIn(format: borrow Format, v: borrow Value, culture: DateCul
                 null => { return v.text(); }
             };
             if (format.useLocale) {
-                return formatN(n, format.decimalDigits, NumberStyle.invariant());
+                return formatN(n, format.decimalDigits, invariant);
             }
             let style = NumberStyle {
                 decimalSeparator: copyOf(if (format.decimalSeparator.view().length == 0) "." else format.decimalSeparator.view()),
                 groupSeparator: copyOf(format.groupSeparator.view()),
                 negativePattern: format.negativePattern.max(0).min(4),
+                framework: framework,
             };
             return formatN(n, format.decimalDigits, style);
         }
@@ -47,7 +53,7 @@ public fn formatValueIn(format: borrow Format, v: borrow Value, culture: DateCul
                 null => { return v.text(); }
             };
             if (format.useLocale) {
-                return formatC(n, format.decimalDigits, CurrencyStyle.invariant());
+                return formatC(n, format.decimalDigits, invariantMoney);
             }
             let style = CurrencyStyle {
                 symbol: copyOf(format.currencySymbol.view()),
@@ -55,6 +61,7 @@ public fn formatValueIn(format: borrow Format, v: borrow Value, culture: DateCul
                 groupSeparator: copyOf(format.groupSeparator.view()),
                 positivePattern: format.positivePattern.max(0).min(3),
                 negativePattern: format.negativePattern.max(0).min(16),
+                framework: framework,
             };
             return formatC(n, format.decimalDigits, style);
         }
@@ -66,7 +73,7 @@ public fn formatValueIn(format: borrow Format, v: borrow Value, culture: DateCul
                 Some(n) => n,
                 null => { return v.text(); }
             };
-            var out = formatN(n * 100.0, format.decimalDigits, NumberStyle.invariant());
+            var out = formatN(n * 100.0, format.decimalDigits, invariant);
             let _ = out.append("%");
             return out;
         }
@@ -134,7 +141,7 @@ public fn formatComposite(v: borrow Value, f: StringView) -> String {
     }
     if (upper == 'N' || upper == 'F') {
         let style = if (upper == 'N') invariant
-            else NumberStyle { decimalSeparator: copyOf("."), groupSeparator: String.create(), negativePattern: 1 };
+            else NumberStyle { decimalSeparator: copyOf("."), groupSeparator: String.create(), negativePattern: 1, framework: false };
         let digits = if (precision < 0) 2 else precision;
         return match (dec) {
             Some(d) => formatNDecimal(d, digits, style),
@@ -318,6 +325,7 @@ fn pictureSection(v: borrow Value, f: StringView, signed: bool) -> PictureText {
         decimalSeparator: copyOf("."),
         groupSeparator: copyOf(if (grouping) "," else ""),
         negativePattern: 1,
+        framework: false,
     };
     let fixed = match (dec) {
         Some(d) => formatNDecimal(d, after, style),

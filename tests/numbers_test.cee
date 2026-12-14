@@ -197,3 +197,22 @@ fn datesInArabicAreDotNetFrameworks() -> Result<void, TestFailure> {
     Check.equalText("08/01/2025", formatDateTime(dt, "d").view())?;
     return Check.equalText("Fri", formatDateTime(dt, "ddd").view());
 }
+
+/// .NET Framework 4.8's "N" on a double (Report.framework): 15 significant digits, then half away from zero; the
+/// default stays .NET Core's half to even on the exact value.
+@test
+fn frameworkRoundsHalfAwayFromZero() -> Result<void, TestFailure> {
+    var style = NumberStyle.invariant();
+    Check.equalText("2,500", formatN(2500.5, 0, style).view())?;
+    Check.equalText("1.12", formatN(1.125, 2, style).view())?;
+    style.framework = true;
+    Check.equalText("2,501", formatN(2500.5, 0, style).view())?;
+    Check.equalText("1.13", formatN(1.125, 2, style).view())?;
+    Check.equalText("-1.13", formatN(-1.125, 2, style).view())?;
+    // 1.005 is 1.00499999999999989... exactly: 15 digits make it 1.00500000000000, which rounds up.
+    Check.equalText("1.01", formatN(1.005, 2, style).view())?;
+    Check.equalText("0.00", formatN(0.004, 2, style).view())?;
+    var money = CurrencyStyle.invariant();
+    money.framework = true;
+    return Check.equalText("\u{00A4}2.50", formatC(2.495, 2, money).view());
+}

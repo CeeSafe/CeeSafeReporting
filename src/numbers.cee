@@ -170,12 +170,26 @@ public struct NumberStyle {
     public groupSeparator: String;
     /// NumberNegativePattern: 0 "(n)", 1 "-n", 2 "- n", 3 "n-", 4 "n -".
     public negativePattern: i64;
+    /// Rounded as .NET Framework rounds a double (Report.framework).
+    public framework: bool;
 
     public fn invariant() -> NumberStyle => NumberStyle {
         decimalSeparator: stringOf(".".bytes()),
         groupSeparator: stringOf(",".bytes()),
         negativePattern: 1,
+        framework: false,
     };
+}
+
+/// Rounds `x` to `decimals` places: the exact value half to even, as .NET Core; or, `framework`, as .NET Framework 4.8
+/// (Number.FormatDouble: the value to 15 significant digits, then RoundNumber half away from zero).
+fn roundFixed(x: borrow mut ExactDigits, decimals: i64, framework: bool) {
+    if (!framework) {
+        roundAt(mut x, x.point + decimals);
+        return;
+    }
+    roundAt(mut x, 15);
+    roundAway(mut x, x.point + decimals);
 }
 
 /// Appends `x`'s integer part with groups of three and `decimals` digits after the point.
@@ -222,7 +236,7 @@ public fn formatN(value: f64, decimals: i64, style: borrow NumberStyle) -> Strin
         return out;
     }
     var x = exactDigits(value);
-    roundAt(mut x, x.point + decimals);
+    roundFixed(mut x, decimals, style.framework);
     var body = String.create();
     appendFixed(mut body, x, decimals, style);
     if (!x.negative) {
@@ -244,6 +258,8 @@ public struct CurrencyStyle {
     public positivePattern: i64;
     /// CurrencyNegativePattern 0 to 16.
     public negativePattern: i64;
+    /// Rounded as .NET Framework rounds a double (Report.framework).
+    public framework: bool;
 
     /// The invariant culture's: "¤", "¤n" and "(¤n)".
     public fn invariant() -> CurrencyStyle => CurrencyStyle {
@@ -252,6 +268,7 @@ public struct CurrencyStyle {
         groupSeparator: stringOf(",".bytes()),
         positivePattern: 0,
         negativePattern: 0,
+        framework: false,
     };
 }
 
@@ -269,12 +286,13 @@ public fn formatC(value: f64, decimals: i64, style: borrow CurrencyStyle) -> Str
         return out;
     }
     var x = exactDigits(value);
-    roundAt(mut x, x.point + decimals);
+    roundFixed(mut x, decimals, style.framework);
     var body = String.create();
     appendFixed(mut body, x, decimals, NumberStyle {
         decimalSeparator: copyOf(style.decimalSeparator.view()),
         groupSeparator: copyOf(style.groupSeparator.view()),
         negativePattern: 1,
+        framework: style.framework,
     });
     let pattern = if (x.negative) CURRENCY_NEGATIVE[truncate<usize>(style.negativePattern.max(0).min(16))]
         else CURRENCY_POSITIVE[truncate<usize>(style.positivePattern.max(0).min(3))];

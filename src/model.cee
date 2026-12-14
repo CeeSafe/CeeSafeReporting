@@ -444,6 +444,10 @@ public struct Report {
     /// Whether an expression's + - * / are worked out, as FastReport's C# does; CosmoReport does not (the value is
     /// then none), so it is off unless the caller sets it.
     public arithmetic: bool;
+    /// Whether numbers are formatted as .NET Framework 4.8 formats a double (FastReport's own runtime then): cut to
+    /// 15 significant digits, then rounded half away from zero ("N0" of 2500.5 is "2,501"). CosmoReport runs on .NET
+    /// Core, which rounds the exact value half to even, so it is off unless the caller sets it.
+    public framework: bool;
 }
 
 /// Why a report file could not be read.
@@ -474,6 +478,7 @@ public fn loadReport(bytes: Slice<u8>) -> Result<Report, LoadError> {
         },
         culture: DateCulture.Invariant,
         arithmetic: false,
+        framework: false,
         totals: Vector<Total>.create(),
         schema: Schema.read(root),
         parameterNames: Vector<String>.create(),
