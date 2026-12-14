@@ -444,9 +444,11 @@ public struct Report {
     /// Whether an expression's + - * / are worked out, as FastReport's C# does; CosmoReport does not (the value is
     /// then none), so it is off unless the caller sets it.
     public arithmetic: bool;
-    /// Whether numbers are formatted as .NET Framework 4.8 formats a double (FastReport's own runtime then): cut to
-    /// 15 significant digits, then rounded half away from zero ("N0" of 2500.5 is "2,501"). CosmoReport runs on .NET
-    /// Core, which rounds the exact value half to even, so it is off unless the caller sets it.
+    /// Whether the report reads as FastReport on .NET Framework 4.8 did, where CosmoReport differs; off unless the
+    /// caller sets it. Numbers are formatted as .NET Framework formats a double: cut to 15 significant digits, then
+    /// rounded half away from zero ("N0" of 2500.5 is "2,501"; .NET Core rounds the exact value half to even). A text's
+    /// "[[" opens an expression like any '[' (CodeUtils.GetExpressions), so "[[x]]" shows the column x; CosmoReport's
+    /// parser reads "[[" and "]]" as literal brackets.
     public framework: bool;
 }
 

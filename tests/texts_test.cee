@@ -241,3 +241,26 @@ fn expressionsDoArithmetic() -> Result<void, TestFailure> {
     // A name with '-' is not split.
     return Check.isTrue(e.evaluate("No-Such").isNull(), "an unknown name is null");
 }
+
+/// "[[x]]" is CosmoReport's literal "[x]", and FastReport's expression "[x]", the value of x (Report.framework).
+@test
+fn doubleBracketsAreAnExpressionInFastReport() -> Result<void, TestFailure> {
+    let frx = "<?xml version=\"1.0\" encoding=\"utf-8\"?><Report><ReportPage Name=\"Page1\"/></Report>";
+    var report = match (loadReport(frx.bytes())) {
+        Ok(r) => r,
+        Err(_) => { return Err(TestFailure.create("the report did not load")); }
+    };
+    withParameter(mut report, "Doc", Value.ofStr("D-7"));
+    let root = parseXml(frx.bytes())!;
+    let data = DataSet.create(Schema.read(root));
+    {
+        let state = EvalState.create(report);
+        let e = Evaluator.of(report, data, state);
+        Check.equalText("Doc: [Doc]", e.processText("Doc: [[Doc]]", Format.none()).view())?;
+    }
+    report.framework = true;
+    let state = EvalState.create(report);
+    let e = Evaluator.of(report, data, state);
+    Check.equalText("Doc: D-7", e.processText("Doc: [[Doc]]", Format.none()).view())?;
+    return Check.equalText("D-7 and D-7", e.processText("[Doc] and [[Doc]]", Format.none()).view());
+}
