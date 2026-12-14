@@ -364,6 +364,8 @@ public struct ReportPage {
     public paperWidth: f32;
     public paperHeight: f32;
     public landscape: bool;
+    /// The report title prints above the first page's header (FastReport's TitleBeforeHeader, true by default).
+    public titleBeforeHeader: bool;
     public leftMargin: f32;
     public topMargin: f32;
     public rightMargin: f32;
@@ -657,6 +659,7 @@ fn readPage(node: borrow XmlNode) -> ReportPage {
         paperWidth: a.float("PaperWidth", defaultWidth),
         paperHeight: a.float("PaperHeight", defaultHeight),
         landscape: a.bool("Landscape", false),
+        titleBeforeHeader: a.bool("TitleBeforeHeader", true),
         leftMargin: a.float("LeftMargin", 10.0),
         topMargin: a.float("TopMargin", 10.0),
         rightMargin: a.float("RightMargin", 10.0),

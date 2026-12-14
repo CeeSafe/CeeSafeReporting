@@ -429,6 +429,8 @@ struct Engine<region r> {
     pageWidth: f32;
     freeSpace: f32;
     pageHeader: usize?;
+    /// The report title to print before the page header, while the first page starts.
+    titleFirst: usize?;
     pageFooter: usize?;
     columnHeader: usize?;
     columnFooter: usize?;
@@ -465,6 +467,7 @@ impl<region r> Engine<r> {
             pageWidth: 0.0,
             freeSpace: 0.0,
             pageHeader: null,
+            titleFirst: null,
             pageFooter: null,
             columnHeader: null,
             columnFooter: null,
@@ -674,11 +677,17 @@ impl<region r> Engine<r> {
         this.columnHeader = this.findBand(p, Kind.ColumnHeaderBand);
         this.columnFooter = this.findBand(p, Kind.ColumnFooterBand);
         this.overlay = this.findBand(p, Kind.OverlayBand);
+        let title = this.findBand(p, Kind.ReportTitleBand);
+        // TitleBeforeHeader: the title first, then the page header (and the column header) under it.
+        this.titleFirst = if (this.report.pages[p].titleBeforeHeader) title else null;
         this.startPage();
-        match (this.findBand(p, Kind.ReportTitleBand)) {
-            Some(k) => { this.showBand(k); }
-            null => {}
+        if (this.titleFirst == null) {
+            match (title) {
+                Some(k) => { this.showBand(k); }
+                null => {}
+            }
         }
+        this.titleFirst = null;
         for (i in 0..this.epages[p].bands.length) {
             let k = this.epages[p].bands[i];
             if (this.kind(k) == Kind.GroupHeaderBand) {
@@ -720,6 +729,10 @@ impl<region r> Engine<r> {
                 let last = this.pages.length - 1;
                 let _ = this.pages[last].bands.push(PreparedBand { band: copy, repeated: false });
             }
+            null => {}
+        }
+        match (this.titleFirst) {
+            Some(k) => { this.showBand(k); }
             null => {}
         }
         match (this.pageHeader) {

@@ -143,3 +143,32 @@ fn aSourceNameMatchesWhateverItsCase() -> Result<void, TestFailure> {
     Check.isTrue(!got[0].view().contains("text=\"Main\""), "CosmoReport's names are exact")?;
     return Check.isTrue(got[1].view().contains("text=\"Main\""), "FastReport's are not");
 }
+
+/// The report title prints above the first page's header unless TitleBeforeHeader is false (FastReport's default
+/// is true).
+@test
+fn theTitlePrintsBeforeThePageHeader() -> Result<void, TestFailure> {
+    for (before in [true, false]) {
+        let frx = if (before) "<?xml version=\"1.0\" encoding=\"utf-8\"?><Report><Dictionary><BusinessObjectDataSource Name=\"data\" ReferenceName=\"data\" DataType=\"null\" Enabled=\"true\"><Column Name=\"Name\" DataType=\"System.String\"/></BusinessObjectDataSource></Dictionary><ReportPage Name=\"Page1\"><ReportTitleBand Name=\"Title1\" Width=\"718.2\" Height=\"30\"/><PageHeaderBand Name=\"Head1\" Width=\"718.2\" Height=\"20\"/><DataBand Name=\"Data1\" Width=\"718.2\" Height=\"18.9\" DataSource=\"data\"/></ReportPage></Report>"
+            else "<?xml version=\"1.0\" encoding=\"utf-8\"?><Report><Dictionary><BusinessObjectDataSource Name=\"data\" ReferenceName=\"data\" DataType=\"null\" Enabled=\"true\"><Column Name=\"Name\" DataType=\"System.String\"/></BusinessObjectDataSource></Dictionary><ReportPage Name=\"Page1\" TitleBeforeHeader=\"false\"><ReportTitleBand Name=\"Title1\" Width=\"718.2\" Height=\"30\"/><PageHeaderBand Name=\"Head1\" Width=\"718.2\" Height=\"20\"/><DataBand Name=\"Data1\" Width=\"718.2\" Height=\"18.9\" DataSource=\"data\"/></ReportPage></Report>";
+        let report = match (loadReport(frx.bytes())) {
+            Ok(r) => r,
+            Err(_) => { return Err(TestFailure.create("the report did not load")); }
+        };
+        let root = parseXml(frx.bytes())!;
+        var data = DataSet.create(Schema.read(root));
+        match (data.register("data", "[{\"Name\":\"Main\"}]".bytes())) {
+            Ok() => {}
+            Err(_) => { return Err(TestFailure.create("the data did not read")); }
+        }
+        let pages = preparePages(report, data, Handlers.create(), NewlinesOnly.create(), testNow());
+        let bands = borrow pages[0].bands;
+        Check.isTrue(bands.length == 3, "a title, a header and a row")?;
+        let first = if (before) "Title1" else "Head1";
+        let second = if (before) "Head1" else "Title1";
+        Check.isTrue(bands[0].band.name.view() == first && bands[0].band.top == 0.0, "the first band at the top")?;
+        Check.isTrue(bands[1].band.name.view() == second, "the second band under it")?;
+        Check.isTrue(bands[2].band.top == 50.0, "the row under both")?;
+    }
+    return Ok();
+}
