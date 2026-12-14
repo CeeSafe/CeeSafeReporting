@@ -378,10 +378,21 @@ public struct ReportPage {
     public bands: Vector<Component>;
 }
 
-/// A page's watermark image (Watermark; its text is kept out, as the image export does not draw it): shown when
-/// enabled, behind the bands or over them, stretched, zoomed, centred, tiled or at its own size.
+/// A page's watermark (Watermark): shown when enabled, an image behind the bands or over them, stretched, zoomed,
+/// centred, tiled or at its own size, and a text across the page's middle, over the bands or behind them (drawn under
+/// Report.framework, as FastReport drew it; CosmoReport's exports draw none).
 public struct Watermark {
     public enabled: bool;
+    /// The text, as given (not an expression); none when empty.
+    public text: String;
+    /// Watermark.Font: Arial 60pt unless set.
+    public font: FontSpec;
+    /// Watermark.TextFill's colour, its alpha the text's opacity: gray at 40 of 255 unless set.
+    public textColor: Color;
+    /// WatermarkTextRotation: 0 Horizontal, 1 Vertical (reading up), 2 ForwardDiagonal (bottom left to top right, the
+    /// default), 3 BackwardDiagonal (top left to bottom right).
+    public textRotation: i64;
+    public showTextOnTop: bool;
     public image: Vector<u8>;
     /// WatermarkImageSize: 0 Stretch, 1 Zoom, 2 Center, 3 Tile, 4 Normal.
     public imageSize: i64;
@@ -390,7 +401,29 @@ public struct Watermark {
     public showImageOnTop: bool;
 }
 
-/// Watermark.ReadFromAttributes' image part.
+impl Watermark {
+    /// Watermark's TextFill: Color.FromArgb(40, Color.Gray).
+    public fn defaultTextColor() -> Color => Color { r: 128, g: 128, b: 128, a: 40 };
+
+    /// `new Watermark { Enabled = true, Text = text }`: the text with FastReport's defaults, no image.
+    public fn ofText(text: StringView) -> Watermark => Watermark {
+        enabled: true,
+        text: copyOf(text),
+        font: parseFont("Arial, 60pt"),
+        textColor: Watermark.defaultTextColor(),
+        textRotation: 2,
+        showTextOnTop: true,
+        image: Vector<u8>.create(),
+        imageSize: 0,
+        imageTransparency: 0.0,
+        showImageOnTop: false,
+    };
+
+    /// Whether it draws a text.
+    public fn hasText(borrow this) -> bool => this.enabled && this.text.length > 0 && this.textColor.a > 0;
+}
+
+/// Watermark.ReadFromAttributes.
 fn readWatermark(a: borrow Attrs) -> Watermark {
     let sizes: [StringView; 5] = ["Stretch", "Zoom", "Center", "Tile", "Normal"];
     var size: i64 = 0;
@@ -401,8 +434,22 @@ fn readWatermark(a: borrow Attrs) -> Watermark {
         }
     }
     let transparency = a.float("Watermark.ImageTransparency", 0.0);
+    let rotations: [StringView; 4] = ["Horizontal", "Vertical", "ForwardDiagonal", "BackwardDiagonal"];
+    var rotation: i64 = 2;
+    let turned = a.str("Watermark.TextRotation");
+    for (k in 0..4usize) {
+        if (turned == rotations[k]) {
+            rotation = truncate<i64>(k);
+        }
+    }
+    let fontText = a.str("Watermark.Font");
     return Watermark {
         enabled: a.bool("Watermark.Enabled", false),
+        text: copyOf(a.str("Watermark.Text")),
+        font: parseFont(if (fontText.length > 0) fontText else "Arial, 60pt"),
+        textColor: parseColor(a.str("Watermark.TextFill.Color"), Watermark.defaultTextColor()),
+        textRotation: rotation,
+        showTextOnTop: a.bool("Watermark.ShowTextOnTop", true),
         image: base64(a.str("Watermark.Image")) ?? Vector<u8>.create(),
         imageSize: size,
         imageTransparency: if (transparency >= 0.0 && transparency <= 1.0) transparency else 0.0,

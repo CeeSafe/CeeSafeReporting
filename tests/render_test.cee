@@ -372,3 +372,109 @@ fn thePreviewShrinksTexts() -> Result<void, TestFailure> {
     }
     return Check.isTrue(differ > 0, "a shrunk text is drawn smaller");
 }
+
+/// An empty A4 page with a watermark text.
+const WATERMARKED_FRX: StringView = "<?xml version=\"1.0\" encoding=\"utf-8\"?><Report><ReportPage Name=\"Page1\" Watermark.Enabled=\"true\" Watermark.Text=\"DRAFT COPY\"><PageHeaderBand Name=\"PageHeader1\" Width=\"718.2\" Height=\"18.9\"/></ReportPage></Report>";
+
+/// The page and the faces a watermark test draws with, or null when the system has not the faces.
+fn watermarkedPages(report: borrow Report) -> Vector<PreparedPage> {
+    let root = parseXml(WATERMARKED_FRX.bytes())!;
+    let data = DataSet.create(Schema.read(root));
+    return preparePages(report, data, Handlers.create(), NewlinesOnly.create(),
+        DateTime { year: 2026, month: 12, day: 14, hour: 9, minute: 0, second: 0, ticks: 0 });
+}
+
+/// Watermark.DrawText's defaults, when the report reads as FastReport did: gray at 40 of 255, Arial 60pt, bottom left to top right through the page's middle,
+/// over the bands; nothing in the corners.
+@test
+fn aWatermarkTextCrossesThePage() -> Result<void, TestFailure> {
+    var report = match (loadReport(WATERMARKED_FRX.bytes())) {
+        Ok(r) => r,
+        Err(_) => { return Err(TestFailure.create("the report did not load")); }
+    };
+    report.framework = true;
+    let wm = borrow report.pages[0].watermark;
+    Check.isTrue(wm.hasText() && wm.textRotation == 2 && wm.showTextOnTop && wm.textColor.a == 40,
+        "FastReport's defaults")?;
+    let pages = watermarkedPages(report);
+    var storage = heapBytes(67108864);
+    let memory = FixedBufferAllocator.over(mut storage.viewMut());
+    var capacity = RasterCapacity.of(1, 1);
+    capacity.fontBytes = 8388608;
+    let raster = Raster.create(memory, capacity)!;
+    var fonts = Fonts.over(raster);
+    if (!addSystemFonts(mut fonts)) {
+        return Ok();
+    }
+    report.framework = false;
+    let plain = renderPages(report, pages, fonts, RenderOptions.paper(96));
+    let mid = truncate<usize>((plain[0].height / 2 * plain[0].width + plain[0].width / 2) * 3);
+    Check.isTrue(plain[0].rgb[mid] == 255, "CosmoReport draws no watermark text")?;
+    report.framework = true;
+    let canvases = renderPages(report, pages, fonts, RenderOptions.paper(96));
+    let c = borrow canvases[0];
+    // Tinted (255 less 127 at 40/255: about 235), never dark; in the lower left and upper right quarters, not the
+    // other two.
+    var tinted = [0i64; 4];
+    var dark: i64 = 0;
+    for (y in 0..c.height) {
+        for (x in 0..c.width) {
+            let v = c.rgb[truncate<usize>((y * c.width + x) * 3)];
+            if (v < 200) {
+                dark += 1;
+            } else if (v < 250) {
+                let q: usize = (if (x >= c.width / 2) 1usize else 0usize) + (if (y >= c.height / 2) 2usize else 0usize);
+                tinted[q] += 1;
+            }
+        }
+    }
+    Check.isTrue(dark == 0, "the text is see-through")?;
+    Check.isTrue(tinted[1] > 2000 && tinted[2] > 2000, "the text runs up from the lower left to the upper right")?;
+    return Check.isTrue(tinted[0] < tinted[1] / 10 && tinted[3] < tinted[2] / 10, "not down the other diagonal");
+}
+
+/// In a PDF the watermark's text is drawn turned, under a graphics state at its alpha.
+@test
+fn aWatermarkTextIsSeeThroughInAPdf() -> Result<void, TestFailure> {
+    var report = match (loadReport(WATERMARKED_FRX.bytes())) {
+        Ok(r) => r,
+        Err(_) => { return Err(TestFailure.create("the report did not load")); }
+    };
+    report.framework = true;
+    let pages = watermarkedPages(report);
+    var storage = heapBytes(67108864);
+    let memory = FixedBufferAllocator.over(mut storage.viewMut());
+    var capacity = RasterCapacity.of(1, 1);
+    capacity.fontBytes = 8388608;
+    let raster = Raster.create(memory, capacity)!;
+    var fonts = Fonts.over(raster);
+    if (!addSystemFonts(mut fonts)) {
+        return Ok();
+    }
+    let pdf = exportPdf(report, pages, fonts);
+    let b = pdf.bytes.view();
+    Check.isTrue(hasBytes(b, "/ExtGState") && hasBytes(b, "/ca 0.15686"), "the alpha's state")?;
+    Check.isTrue(hasBytes(b, "q /Wm gs"), "the text drawn under it")?;
+    return Check.isTrue(hasBytes(b, " Tm\n"), "turned");
+}
+
+/// Whether `text`'s bytes are somewhere in `b`.
+fn hasBytes(b: Slice<u8>, text: StringView) -> bool {
+    let n = text.bytes();
+    if (n.length == 0 || n.length > b.length) {
+        return n.length == 0;
+    }
+    for (at in 0..b.length - n.length + 1) {
+        var same = true;
+        for (k in 0..n.length) {
+            if (b[at + k] != n[k]) {
+                same = false;
+                break;
+            }
+        }
+        if (same) {
+            return true;
+        }
+    }
+    return false;
+}

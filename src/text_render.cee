@@ -285,8 +285,25 @@ impl GlyphPen {
         this.penY = p.y;
     }
 
+    /// Every point so far turned `cos`/`sin` counter-clockwise as seen (y down) about the origin, then moved by
+    /// (`dx`, `dy`).
+    fn turn(borrow mut this, cos: f64, sin: f64, dx: f64, dy: f64) {
+        for (i in 0..this.figures.length) {
+            for (k in 0..this.figures[i].length) {
+                let x = this.figures[i][k].x as f64;
+                let y = this.figures[i][k].y as f64;
+                this.figures[i][k] = Pt2 { x: round<f32>(dx + x * cos + y * sin), y: round<f32>(dy - x * sin + y * cos) };
+            }
+        }
+    }
+
     /// The figures filled by the non-zero rule, each row sampled at its centre, clipped; then forgotten.
     fn flush(borrow mut this, canvas: borrow mut Canvas, color: Color, clip: Clip) {
+        this.flushAt(mut canvas, color, clip, 1.0);
+    }
+
+    /// `flush` at `opacity`: each pixel inside the figures covered once.
+    fn flushAt(borrow mut this, canvas: borrow mut Canvas, color: Color, clip: Clip, opacity: f64) {
         if (this.figures.length == 0) {
             return;
         }
@@ -334,7 +351,7 @@ impl GlyphPen {
             for (i in 0..xs.length - 1) {
                 winding += dirs[i];
                 if (winding != 0) {
-                    canvas.fillRect(xs[i], round<f64>(y), xs[i + 1], round<f64>(y), color, clip, 1.0);
+                    canvas.fillRect(xs[i], round<f64>(y), xs[i + 1], round<f64>(y), color, clip, opacity);
                 }
             }
         }
@@ -590,6 +607,81 @@ fn drawText(canvas: borrow mut Canvas, fonts: borrow Fonts, t: borrow TextProps,
             }
         }
     }
+}
+
+/// A watermark text's turn, counter-clockwise as it is seen, in degrees, on a page `w` wide and `h` high
+/// (Watermark.DrawText: the diagonals run corner to corner).
+fn watermarkAngle(wm: borrow Watermark, w: f64, h: f64) -> f64 {
+    let diagonal = if (w > 0.0) Math64.atan(h / w) * 180.0 / 3.141592653589793 else 45.0;
+    return match (wm.textRotation) {
+        0 => 0.0,
+        1 => 90.0,
+        3 => 0.0 - diagonal,
+        _ => diagonal,
+    };
+}
+
+/// Watermark.DrawText: the watermark's text, each line centred, the block's middle at the canvas's middle, turned by
+/// its rotation (the diagonals corner to corner of the page), in its colour at its alpha, without wrapping.
+fn drawWatermarkText(canvas: borrow mut Canvas, fonts: borrow Fonts, wm: borrow Watermark, dpi: i64) {
+    if (!wm.hasText()) {
+        return;
+    }
+    let face = match (fonts.resolve(wm.font.family.view(), wm.font.weight >= 700, wm.font.slant != FontSlant.Upright)) {
+        Some(f) => f,
+        null => { return; }
+    };
+    let cw = round<f64>(canvas.width);
+    let ch = round<f64>(canvas.height);
+    let rad = watermarkAngle(wm, cw, ch) * 3.141592653589793 / 180.0;
+    let cos = Math64.cos(rad);
+    let sin = Math64.sin(rad);
+    let size: f32 = wm.font.size * round<f32>(dpi) / 72.0;
+    let f = borrow fonts.faces[face];
+    let scale = size / f.upem;
+    let lineHeight = round<f32>(f.ascender - f.descender + f.lineGap) * scale;
+    let lines = splitNewlines(wm.text.view());
+    let blockH = round<f32>(truncate<i64>(lines.length)) * lineHeight;
+    let color = Color.rgb(wm.textColor.r, wm.textColor.g, wm.textColor.b);
+    let opacity = round<f64>(wm.textColor.a as i64) / 255.0;
+    let clip = Clip { minX: 0.0, minY: 0.0, maxX: cw, maxY: ch };
+    let identity = Affine { sx: 1.0, s01: 0.0, s10: 0.0, sy: 1.0 };
+    var pen = GlyphPen.create();
+    var glyphs = Vector<ShapedGlyph>.create();
+    for (li in 0..lines.length) {
+        let shapedText = arabicPresentation(lines[li].view());
+        glyphs.clear();
+        for (b in 0..shapedText.bytes().length * 2 + 1) {
+            let _ = glyphs.push(ShapedGlyph { font: 0, glyph: 0, x: 0.0, y: 0.0, cluster: 0, advance: 0.0 });
+        }
+        let run = match (fonts.raster.shapeRun(shapedText.bytes(), f.id, f.upem, 0.0, glyphs.viewMut())) {
+            Some(r) => r,
+            null => { continue; }
+        };
+        // About the block's middle: the line centred across, its baseline down from the block's top.
+        let baseline = 0.0 - blockH / 2.0 + round<f32>(truncate<i64>(li)) * lineHeight + round<f32>(f.ascender) * scale;
+        var penX = 0.0 - run.width * scale / 2.0;
+        for (gi in 0..run.count) {
+            let g = glyphs[gi];
+            var nextLetter = run.width;
+            for (n in gi + 1..run.count) {
+                if (glyphs[n].advance != 0.0) {
+                    nextLetter = glyphs[n].x;
+                    break;
+                }
+            }
+            let mark = g.advance == 0.0;
+            let gx = if (mark) penX + (g.x - nextLetter) * scale else penX;
+            let gk = fonts.faceOfSlot(g.font) ?? face;
+            glyphOutline(fonts.faces[gk], g.glyph, scale, gx, (0.0 - g.y) * scale, identity, baseline, 0, mut pen);
+            if (!mark) {
+                penX += (nextLetter - g.x) * scale;
+            }
+        }
+    }
+    // Every glyph at once, so where two overlap the page is covered once.
+    pen.turn(cos, sin, cw / 2.0, ch / 2.0);
+    pen.flushAt(mut canvas, color, clip, opacity);
 }
 
 /// The widest of a text's lines at `size`.

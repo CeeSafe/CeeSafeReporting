@@ -52,6 +52,8 @@ struct Painter<region r> {
     dpi: i64;
     pxScale: f64;
     shrink: bool;
+    /// Whether the watermark's text is drawn: FastReport draws it (Report.framework), CosmoReport's ImageExport not.
+    watermarkText: bool;
 }
 
 /// One prepared page drawn.
@@ -93,6 +95,7 @@ public fn renderPage(report: borrow Report, prepared: borrow PreparedPage, fonts
         dpi: dpi,
         pxScale: round<f64>(dpi) / 96.0,
         shrink: options.shrink,
+        watermarkText: report.framework,
     };
     p.watermark(false);
     for (j in 0..prepared.bands.length) {
@@ -223,8 +226,17 @@ impl<region r> Painter<r> {
         }
     }
 
-    /// RenderPageWatermark: the page's watermark image, behind the bands (before them) or over them (after).
+    /// RenderPageWatermark: the page's watermark image, then its text, each behind the bands (before them) or over
+    /// them (after).
     fn watermark(borrow mut this, top: bool) {
+        this.watermarkImage(top);
+        let wm = borrow this.page.watermark;
+        if (this.watermarkText && wm.showTextOnTop == top) {
+            drawWatermarkText(mut this.canvas, this.fonts, wm, this.dpi);
+        }
+    }
+
+    fn watermarkImage(borrow mut this, top: bool) {
         let wm = borrow this.page.watermark;
         if (!wm.enabled || wm.image.length == 0 || wm.showImageOnTop != top) {
             return;

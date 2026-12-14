@@ -56,6 +56,8 @@ struct PdfOut<region r> {
     leftMargin: f32;
     topMargin: f32;
     pageRefs: Vector<i64>;
+    /// The page's watermark text's opacity, when below 1: the page's graphics state "Wm" sets it.
+    textAlpha: f64?;
 }
 
 /// The prepared pages of `report` as a PDF (CosmoPdfExport with its defaults), its text in `fonts`' faces.
@@ -76,6 +78,7 @@ public fn exportPdfWith(report: borrow Report, pages: borrow Vector<PreparedPage
         leftMargin: 0.0,
         topMargin: 0.0,
         pageRefs: Vector<i64>.create(),
+        textAlpha: null,
     };
     var catalog = PdfDict.create();
     catalog.set("Type", pdfName("Catalog"));
@@ -242,10 +245,11 @@ impl<region r> PdfOut<r> {
         let width = mmToPt(page.paperWidth);
         let height = mmToPt(page.paperHeight);
         this.content.clear();
+        this.textAlpha = null;
         this.pageHeight = height;
         this.leftMargin = page.leftMargin;
         this.topMargin = page.topMargin;
-        this.watermark(page, width, height, false);
+        this.watermark(page, width, height, false, report.framework);
         // RenderPageBorder: around the printable area.
         let b = page.border;
         if (b.lines != 0) {
@@ -258,7 +262,7 @@ impl<region r> PdfOut<r> {
         for (pb in prepared.bands.view()) {
             this.band(borrow pb.band);
         }
-        this.watermark(page, width, height, true);
+        this.watermark(page, width, height, true, report.framework);
         // EndPage: the content stream, then the page with every font and image so far as its resources.
         let contentRef = this.w.alloc();
         this.w.stream(contentRef, PdfDict.create(), this.content.view(), false, false);
@@ -276,6 +280,18 @@ impl<region r> PdfOut<r> {
                 xobjects.set(i.res.view(), pdfRef(i.ref));
             }
             resources.set("XObject", xobjects.text());
+        }
+        match (this.textAlpha) {
+            Some(a) => {
+                var gs = PdfDict.create();
+                gs.set("Type", pdfName("ExtGState"));
+                gs.set("ca", pdfReal(a));
+                gs.set("CA", pdfReal(a));
+                var states = PdfDict.create();
+                states.set("Wm", gs.text());
+                resources.set("ExtGState", states.text());
+            }
+            null => {}
         }
         let pageRef = this.w.alloc();
         var d = PdfDict.create();
@@ -295,8 +311,58 @@ impl<region r> PdfOut<r> {
         let _ = this.pageRefs.push(pageRef);
     }
 
+    /// RenderPageWatermark: the image, then the text (FastReport's, under Report.framework: CosmoReport draws none),
+    /// each behind the bands or over them.
+    fn watermark(borrow mut this, page: borrow ReportPage, pageW: f64, pageH: f64, top: bool, text: bool) {
+        this.watermarkImage(page, pageW, pageH, top);
+        let wm = borrow page.watermark;
+        if (text && wm.hasText() && wm.showTextOnTop == top) {
+            this.watermarkText(wm, pageW, pageH);
+        }
+    }
+
+    /// Watermark.DrawText: each line centred, the block's middle at the page's, turned by the rotation (the
+    /// diagonals corner to corner), in the text's colour at its alpha.
+    fn watermarkText(borrow mut this, wm: borrow Watermark, pageW: f64, pageH: f64) {
+        let display = if (containsArabicText(wm.text.view())) arabicPresentation(wm.text.view())
+            else copyOf(wm.text.view());
+        let u = match (this.fontFor(wm.font.family.view(), wm.font.weight >= 700, wm.font.slant != FontSlant.Upright)) {
+            Some(u) => u,
+            null => { return; }
+        };
+        let size = wm.font.size as f64;
+        let f = borrow this.fonts.faces[this.uses[u].face];
+        let scale = size / (f.upem as f64);
+        let ascent = round<f64>(f.ascender) * scale;
+        let lineHeight = round<f64>(f.ascender - f.descender + f.lineGap) * scale;
+        let lines = splitNewlines(display.view());
+        let blockH = round<f64>(truncate<i64>(lines.length)) * lineHeight;
+        let angle = watermarkAngle(wm, pageW, pageH);
+        let turn = turnOf(angle);
+        let alpha = round<f64>(wm.textColor.a as i64) / 255.0;
+        if (alpha < 1.0) {
+            this.textAlpha = alpha;
+            this.put("q /Wm gs\n");
+        }
+        let color = Color.rgb(wm.textColor.r, wm.textColor.g, wm.textColor.b);
+        for (li in 0..lines.length) {
+            let shown = reorderForDisplay(lines[li].view(), false);
+            let cps = codePoints(shown.view());
+            let lw = this.uses[u].pdf.measure(cps, size);
+            // The baseline's start about the page's middle (y down), then turned.
+            let lx = 0.0 - lw / 2.0;
+            let ly = 0.0 - blockH / 2.0 + round<f64>(truncate<i64>(li)) * lineHeight + ascent;
+            let x = pageW / 2.0 + lx * turn.cos + ly * turn.sin;
+            let y = pageH / 2.0 - lx * turn.sin + ly * turn.cos;
+            this.glyphs(u, cps, x, y, size, color, turn);
+        }
+        if (alpha < 1.0) {
+            this.put("Q\n");
+        }
+    }
+
     /// RenderPageWatermark's image: stretched over the page, zoomed, centred, tiled or at its size.
-    fn watermark(borrow mut this, page: borrow ReportPage, pageW: f64, pageH: f64, top: bool) {
+    fn watermarkImage(borrow mut this, page: borrow ReportPage, pageW: f64, pageH: f64, top: bool) {
         let wm = borrow page.watermark;
         if (!wm.enabled || wm.image.length == 0 || wm.showImageOnTop != top) {
             return;
