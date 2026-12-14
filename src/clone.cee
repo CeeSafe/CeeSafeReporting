@@ -39,6 +39,14 @@ fn cloneHighlight(h: borrow Highlight) -> Highlight => Highlight {
     applyFont: h.applyFont,
 };
 
+fn cloneFormats(v: borrow Vector<Format>) -> Vector<Format> {
+    var out = Vector<Format>.create();
+    for (f in v.view()) {
+        let _ = out.push(cloneFormat(f));
+    }
+    return out;
+}
+
 public fn cloneText(t: borrow TextProps) -> TextProps {
     var highlights = Vector<Highlight>.create();
     for (h in t.highlights.view()) {
@@ -65,6 +73,7 @@ public fn cloneText(t: borrow TextProps) -> TextProps {
         padTop: t.padTop,
         padBottom: t.padBottom,
         format: cloneFormat(t.format),
+        moreFormats: cloneFormats(t.moreFormats),
         colSpan: t.colSpan,
         rowSpan: t.rowSpan,
     };

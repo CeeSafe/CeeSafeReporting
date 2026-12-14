@@ -769,7 +769,13 @@ public struct Evaluator<region r> {
 
     /// ProcessText: the text with its expressions' values, `format` applied to a single expression's value, and to
     /// each value but a string's where there are more parts.
-    public fn processText(borrow this, text: StringView, format: borrow Format) -> String {
+    public fn processText(borrow this, text: StringView, format: borrow Format) -> String =>
+        this.processTextWith(text, format, Vector<Format>.create());
+
+    /// ProcessText with a <Formats> list: the n-th expression formatted by the n-th format (`format` the first,
+    /// `more` the rest), those past the list by the last.
+    public fn processTextWith(borrow this, text: StringView, format: borrow Format, more: borrow Vector<Format>)
+        -> String {
         let escapes = !this.report.framework;
         if (!hasExpressionsAs(text, escapes)) {
             return copyOf(text);
@@ -781,11 +787,15 @@ public struct Evaluator<region r> {
                 else this.shown(v);
         }
         var out = String.create();
+        var index: usize = 0;
         for (s in segments.view()) {
             if (s.expression) {
                 let v = this.evaluate(s.text.view());
-                let piece = if (format.kind != FormatKind.None && !v.isNull() && v.kind != ValueKind.Str)
-                    formatValueIn(format, v, this.report.culture, this.report.framework) else this.shown(v);
+                let k = if (index == 0 || more.length == 0) 0 else if (index - 1 < more.length) index else more.length;
+                index += 1;
+                let f = if (k == 0) format else borrow more[k - 1];
+                let piece = if (f.kind != FormatKind.None && !v.isNull() && v.kind != ValueKind.Str)
+                    formatValueIn(f, v, this.report.culture, this.report.framework) else this.shown(v);
                 let _ = out.append(piece.view());
             } else {
                 let _ = out.append(s.text.view());

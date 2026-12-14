@@ -284,7 +284,7 @@ fn evaluateObject(obj: borrow mut Component, e: borrow Evaluator) {
         match (borrow mut obj.text) {
             Some(t) => {
                 if (t.allowExpressions) {
-                    t.processed = e.processText(t.text.view(), t.format);
+                    t.processed = e.processTextWith(t.text.view(), t.format, t.moreFormats);
                 }
             }
             null => {}
@@ -306,7 +306,7 @@ fn evaluateObject(obj: borrow mut Component, e: borrow Evaluator) {
                 match (borrow mut cell.text) {
                     Some(t) => {
                         if (t.allowExpressions) {
-                            t.processed = e.processText(t.text.view(), t.format);
+                            t.processed = e.processTextWith(t.text.view(), t.format, t.moreFormats);
                         }
                     }
                     null => {}
@@ -361,7 +361,7 @@ fn reevaluateTotalPages(objects: borrow mut Vector<Component>, e: borrow Evaluat
             match (borrow mut obj.text) {
                 Some(t) => {
                     if (t.allowExpressions && contains(t.text.view(), "[TotalPages")) {
-                        t.processed = e.processText(t.text.view(), t.format);
+                        t.processed = e.processTextWith(t.text.view(), t.format, t.moreFormats);
                     }
                 }
                 null => {}

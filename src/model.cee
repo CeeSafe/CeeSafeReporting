@@ -140,6 +140,9 @@ public struct TextProps {
     public padTop: f32;
     public padBottom: f32;
     public format: Format;
+    /// A <Formats> list's formats after the first (which is `format`): the n-th expression takes the n-th format and
+    /// those past the list the last one (TextObject.Formats).
+    public moreFormats: Vector<Format>;
     /// A table cell's span; 1 and 1 otherwise.
     public colSpan: i64;
     public rowSpan: i64;
@@ -742,12 +745,14 @@ fn readComponent(node: borrow XmlNode) -> Component? {
             readReportComponent(mut c, a);
             var t = readText(a);
             readHighlights(mut t, node);
+            readFormats(mut t, node);
             c.text = t;
         }
         Kind.TableCell => {
             readReportComponent(mut c, a);
             var t = readText(a);
             readHighlights(mut t, node);
+            readFormats(mut t, node);
             t.colSpan = a.int("ColSpan", 1);
             t.rowSpan = a.int("RowSpan", 1);
             c.text = t;
@@ -1078,6 +1083,7 @@ fn readText(a: borrow Attrs) -> TextProps {
         padTop: a.float("PadTop", 0.0),
         padBottom: a.float("PadBottom", 0.0),
         format: readFormat(a),
+        moreFormats: Vector<Format>.create(),
         colSpan: 1,
         rowSpan: 1,
     };
@@ -1112,6 +1118,37 @@ fn readHighlights(t: borrow mut TextProps, node: borrow XmlNode) {
 }
 
 /// TextObject's Format and its Format.* attributes.
+/// A <Formats> element (written when a text has more than one format): each child (<NumberFormat DecimalDigits=..>,
+/// <CustomFormat Format=..>, <GeneralFormat/>...) read as the Format="X" Format.Y=".." attributes it stands for.
+fn readFormats(t: borrow mut TextProps, node: borrow XmlNode) {
+    let list = match (node.child("Formats")) {
+        Some(x) => x,
+        null => { return; }
+    };
+    var first = true;
+    for (f in list.children.view()) {
+        let name = f.name.view();
+        if (!name.endsWith("Format")) {
+            continue;
+        }
+        var attrs = Vector<XmlAttr>.create();
+        let _ = attrs.push(XmlAttr { name: copyOf("Format"), value: copyOf(name[0..name.length - 6]) });
+        for (x in f.attrs.view()) {
+            var key = copyOf("Format.");
+            let _ = key.append(x.name.view());
+            let _ = attrs.push(XmlAttr { name: key, value: copyOf(x.value.view()) });
+        }
+        let fake = XmlNode { name: copyOf(name), attrs: attrs, text: String.create(), children: Vector<XmlNode>.create() };
+        let format = readFormat(Attrs.of(fake));
+        if (first) {
+            t.format = format;
+            first = false;
+        } else {
+            let _ = t.moreFormats.push(format);
+        }
+    }
+}
+
 fn readFormat(a: borrow Attrs) -> Format {
     let kind = a.str("Format");
     var f = Format.none();
