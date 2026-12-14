@@ -346,3 +346,29 @@ fn theVoucherIsCosmoReportsPixels() -> Result<void, TestFailure> =>
 @test
 fn aLongVoucherIsCosmoReportsPixelsOnEveryPage() -> Result<void, TestFailure> =>
     samePagePixels("VoucherView", "Voucher", "tests/data/voucher30.json", "VoucherView.30");
+
+/// The preview shrinks a text that AutoShrinks to fit; the paper's options keep ImageExport's size.
+@test
+fn thePreviewShrinksTexts() -> Result<void, TestFailure> {
+    let report = match (loadReport(readFile("tests/fixtures/MyInvoice.server.frx").view())) {
+        Ok(r) => r,
+        Err(_) => { return Err(TestFailure.create("the report did not load")); }
+    };
+    let pages = preparedOf("MyInvoice.server", "Invoice", "tests/data/invoice.json", report)?;
+    var storage = heapBytes(16777216);
+    let memory = FixedBufferAllocator.over(mut storage.viewMut());
+    let raster = Raster.create(memory, RasterCapacity.of(8, 8))!;
+    var fonts = Fonts.over(raster);
+    if (!addSystemFonts(mut fonts)) {
+        return Ok(); // no system faces here
+    }
+    let paper = renderPage(report, pages[0], fonts, RenderOptions.paper(96));
+    let preview = renderPage(report, pages[0], fonts, RenderOptions.preview(96));
+    var differ = 0;
+    for (k in 0..paper.rgb.length) {
+        if (paper.rgb[k] != preview.rgb[k]) {
+            differ += 1;
+        }
+    }
+    return Check.isTrue(differ > 0, "a shrunk text is drawn smaller");
+}

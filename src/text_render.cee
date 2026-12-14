@@ -564,19 +564,19 @@ fn glyphOutline(f: borrow Face, g: u32, scale: f32, ox: f32, oy: f32, m: Affine,
 /// the box turned a quarter (its height as its width), around its centre, and turned back: it reads bottom to top
 /// (top to bottom), as the PDF export and the WinForms viewer draw it. (ImageExport draws every text level.)
 fn drawText(canvas: borrow mut Canvas, fonts: borrow Fonts, t: borrow TextProps, x: i64, y: i64, w: i64, h: i64,
-    pxScale: f64, dpi: i64) {
+    pxScale: f64, dpi: i64, shrink: bool) {
     let color = Color.rgb(t.color.r, t.color.g, t.color.b);
     var angle = t.angle - (t.angle / 360.0).floor() * 360.0;
     let up = (angle - 90.0).abs() < 45.0;
     let down = (angle - 270.0).abs() < 45.0;
     if (!up && !down) {
-        drawTextIn(mut canvas, fonts, t, x, y, w, h, pxScale, dpi, color);
+        drawTextIn(mut canvas, fonts, t, x, y, w, h, pxScale, dpi, color, shrink);
         return;
     }
     // The text in black on a white canvas the box's height wide and its width high: no anti-aliasing, so a pixel is
     // the text's or not.
     var turned = Canvas.create(h, w);
-    drawTextIn(mut turned, fonts, t, 0, 0, h, w, pxScale, dpi, Color.rgb(0, 0, 0));
+    drawTextIn(mut turned, fonts, t, 0, 0, h, w, pxScale, dpi, Color.rgb(0, 0, 0), shrink);
     for (v in 0..w) {
         for (u in 0..h) {
             if (turned.rgb[truncate<usize>((v * h + u) * 3)] != 0) {
@@ -592,9 +592,18 @@ fn drawText(canvas: borrow mut Canvas, fonts: borrow Fonts, t: borrow TextProps,
     }
 }
 
+/// The widest of a text's lines at `size`.
+fn widestLine(fonts: borrow Fonts, face: usize, text: StringView, size: f32) -> f32 {
+    var widest: f32 = 0.0;
+    for (line in splitOn(text, '\n').view()) {
+        widest = widest.max(fonts.measure(face, line, size));
+    }
+    return widest;
+}
+
 /// drawText's level text, in `color`.
 fn drawTextIn(canvas: borrow mut Canvas, fonts: borrow Fonts, t: borrow TextProps, x: i64, y: i64, w: i64, h: i64,
-    pxScale: f64, dpi: i64, color: Color) {
+    pxScale: f64, dpi: i64, color: Color, shrink: bool) {
     // Lines end at "\r\n", "\r" or "\n".
     var text = Vector<u8>.create();
     let raw = t.processed.bytes();
@@ -623,7 +632,19 @@ fn drawTextIn(canvas: borrow mut Canvas, fonts: borrow Fonts, t: borrow TextProp
     let innerY = y + padT;
     let innerW = (w - padL - padR).max(1);
     let innerH = (h - padT - padB).max(1);
-    let size: f32 = t.font.size * round<f32>(dpi) / 72.0;
+    let pointPx = round<f32>(dpi) / 72.0;
+    var size: f32 = t.font.size * pointPx;
+    // AutoShrink (when `shrink`): the font made smaller by half points, as the PDF export does, until the widest line
+    // fits.
+    if (shrink && t.autoShrink) {
+        let fit = round<f32>(innerW);
+        let minSize = (if (t.autoShrinkMinSize > 0.0) t.autoShrinkMinSize else 4.0) * pointPx;
+        var widest = widestLine(fonts, face, display, size);
+        while (size > minSize && widest > fit) {
+            size -= 0.5 * pointPx;
+            widest = widestLine(fonts, face, display, size);
+        }
+    }
     let wrap = round<f32>(innerW);
     let lines = wrapLines(fonts, face, display, size, wrap, !t.wordWrap);
     let f = borrow fonts.faces[face];
@@ -915,7 +936,7 @@ public fn textImage(
     let lineHeight = round<f32>(f.ascender - f.descender + f.lineGap) * size / f.upem;
     let height = truncate<i64>((round<f32>(truncate<i64>(lines.length.max(1))) * lineHeight).ceil()) + 2;
     var canvas = Canvas.create(width, height);
-    drawTextIn(mut canvas, fonts, t, 0, 0, width, height, 1.0, 203, Color.black());
+    drawTextIn(mut canvas, fonts, t, 0, 0, width, height, 1.0, 203, Color.black(), false);
     return canvas;
 }
 

@@ -15,12 +15,24 @@ public struct RenderOptions {
     /// as long as what it prints); otherwise each band where the engine put it, on the whole paper (a page: its
     /// footer and the bands printed at its bottom stay at its foot).
     public packed: bool;
+    /// A text that AutoShrinks made smaller until it fits, as the PDF export and FastReport's viewer do; ImageExport
+    /// does not, so the receipt and paper options leave it off.
+    public shrink: bool;
 
     /// ImageExport's: 203 dpi, monochrome at 180, packed.
-    public fn receipt() -> RenderOptions => RenderOptions { dpi: 203, monochrome: true, threshold: 180, packed: true };
+    public fn receipt() -> RenderOptions => RenderOptions {
+        dpi: 203, monochrome: true, threshold: 180, packed: true, shrink: false,
+    };
 
     /// A page as it is on its paper, in colour, at `dpi`.
-    public fn paper(dpi: i64) -> RenderOptions => RenderOptions { dpi: dpi, monochrome: false, threshold: 180, packed: false };
+    public fn paper(dpi: i64) -> RenderOptions => RenderOptions {
+        dpi: dpi, monochrome: false, threshold: 180, packed: false, shrink: false,
+    };
+
+    /// A page for the screen: the paper's, with AutoShrink, as a viewer shows it.
+    public fn preview(dpi: i64) -> RenderOptions => RenderOptions {
+        dpi: dpi, monochrome: false, threshold: 180, packed: false, shrink: true,
+    };
 }
 
 /// Each prepared page of `report` drawn.
@@ -39,6 +51,7 @@ struct Painter<region r> {
     fonts: borrow(r) Fonts;
     dpi: i64;
     pxScale: f64;
+    shrink: bool;
 }
 
 /// One prepared page drawn.
@@ -79,6 +92,7 @@ public fn renderPage(report: borrow Report, prepared: borrow PreparedPage, fonts
         fonts: fonts,
         dpi: dpi,
         pxScale: round<f64>(dpi) / 96.0,
+        shrink: options.shrink,
     };
     p.watermark(false);
     for (j in 0..prepared.bands.length) {
@@ -184,7 +198,7 @@ impl<region r> Painter<r> {
         match (borrow o.text) {
             Some(t) => {
                 if (t.processed.view().length > 0) {
-                    drawText(mut this.canvas, this.fonts, t, r.x, r.y, r.w, r.h, this.pxScale, this.dpi);
+                    drawText(mut this.canvas, this.fonts, t, r.x, r.y, r.w, r.h, this.pxScale, this.dpi, this.shrink);
                 }
             }
             null => {}
