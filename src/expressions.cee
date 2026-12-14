@@ -410,6 +410,16 @@ public struct Evaluator<region r> {
     public fn of(report: borrow(r) Report, data: borrow(r) DataSet, state: borrow(r) EvalState) -> Evaluator<r> =>
         Evaluator { report: report, data: data, state: state };
 
+    /// The data source an expression names: exactly, as CosmoReport finds it, or under Report.framework with its case
+    /// not minded, as FastReport did ("[Data.FromDate]" reads the source registered as "data").
+    fn source(borrow this, name: StringView) -> usize? {
+        match (this.data.find(name)) {
+            Some(k) => { return k; }
+            null => {}
+        }
+        return if (this.report.framework) this.data.findIgnoringCase(name) else null;
+    }
+
     /// ExpressionEvaluator.Evaluate.
     public fn evaluate(borrow this, expression: StringView) -> Value {
         var e = trimmed(expression);
@@ -493,7 +503,7 @@ public struct Evaluator<region r> {
                 if (d > 0) {
                     let sourceName = StringView.fromUtf8(b[0..d]) ?? "";
                     let column = StringView.fromUtf8(b[d + 1..]) ?? "";
-                    match (this.data.find(sourceName)) {
+                    match (this.source(sourceName)) {
                         Some(src) => {
                             let v = this.data.value(src, column);
                             if (!v.isNull() && v.kind != ValueKind.Collection) {
@@ -513,7 +523,7 @@ public struct Evaluator<region r> {
                                 StringView.fromUtf8(b[previous + 1..i]) ?? "",
                             ];
                             for (c in candidates) {
-                                match (this.data.find(c)) {
+                                match (this.source(c)) {
                                     Some(src) => {
                                         let v = this.data.value(src, shorter);
                                         if (!v.isNull()) {

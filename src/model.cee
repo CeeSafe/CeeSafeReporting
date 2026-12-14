@@ -448,7 +448,8 @@ public struct Report {
     /// caller sets it. Numbers are formatted as .NET Framework formats a double: cut to 15 significant digits, then
     /// rounded half away from zero ("N0" of 2500.5 is "2,501"; .NET Core rounds the exact value half to even). A text's
     /// "[[" opens an expression like any '[' (CodeUtils.GetExpressions), so "[[x]]" shows the column x; CosmoReport's
-    /// parser reads "[[" and "]]" as literal brackets.
+    /// parser reads "[[" and "]]" as literal brackets. A data source's name in an expression matches with its case not
+    /// minded, as FastReport's FindByAlias.
     public framework: bool;
 }
 

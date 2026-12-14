@@ -344,6 +344,16 @@ public struct DataSet {
         return null;
     }
 
+    /// The source named `name`, its case not minded (FastReport's FindByAlias).
+    public fn findIgnoringCase(borrow this, name: StringView) -> usize? {
+        for (k in 0..this.sources.length) {
+            if (sameIgnoringCase(this.sources[k].name.view(), name)) {
+                return k;
+            }
+        }
+        return null;
+    }
+
     /// Column `path` of source `at`'s current row (GetValue): null before the first row or after the last.
     public fn value(borrow this, at: usize, path: StringView) -> Value {
         let source = borrow this.sources[at];
