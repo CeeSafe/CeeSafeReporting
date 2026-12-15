@@ -876,6 +876,11 @@ public enum DateCulture {
     /// Framework 4.8 gives it: "dd MMMM, yyyy", "hh:mm:ss tt", ص and م, the Arabic day and Gregorian month names;
     /// abbreviated names are the full ones).
     ArabicGregorian,
+    /// ar-SA with its own calendar, Um al-Qura, and "dd/MM/yyyy" short dates (the Murshisoft ERP's culture in a Hijri
+    /// session): the date's year, month and day are Um al-Qura's, the months' names the Hijri ones; long dates
+    /// "dd/MMMM/yyyy", the culture's own; a date outside the calendar's range (1900 to 2077), which .NET refused, is
+    /// written Gregorian.
+    ArabicUmAlQura,
 }
 
 /// A standard date format's pattern in `culture` ("" when `f` is none).
@@ -891,6 +896,10 @@ fn standardPattern(f: StringView, culture: DateCulture) -> StringView {
         DateCulture.ArabicGregorian => if (f == "d") "dd/MM/yyyy" else if (f == "D") "dd MMMM, yyyy" else if (f == "t") "hh:mm tt"
             else if (f == "T") "hh:mm:ss tt" else if (f == "g") "dd/MM/yyyy hh:mm tt" else if (f == "G") "dd/MM/yyyy hh:mm:ss tt"
             else if (f == "f") "dd MMMM, yyyy hh:mm tt" else if (f == "F") "dd MMMM, yyyy hh:mm:ss tt"
+            else if (f == "M" || f == "m") "dd MMMM" else if (f == "Y" || f == "y") "MMMM, yyyy" else "",
+        DateCulture.ArabicUmAlQura => if (f == "d") "dd/MM/yyyy" else if (f == "D") "dd/MMMM/yyyy" else if (f == "t") "hh:mm tt"
+            else if (f == "T") "hh:mm:ss tt" else if (f == "g") "dd/MM/yyyy hh:mm tt" else if (f == "G") "dd/MM/yyyy hh:mm:ss tt"
+            else if (f == "f") "dd/MMMM/yyyy hh:mm tt" else if (f == "F") "dd/MMMM/yyyy hh:mm:ss tt"
             else if (f == "M" || f == "m") "dd MMMM" else if (f == "Y" || f == "y") "MMMM, yyyy" else "",
     };
 }
@@ -942,8 +951,24 @@ fn firstChars(text: StringView, n: usize) -> StringView {
 fn customDateTime(dt: borrow DateTime, f: StringView, culture: DateCulture) -> String {
     let arabic = match (culture) {
         DateCulture.Invariant => false,
-        DateCulture.ArabicGregorian => true,
+        DateCulture.ArabicGregorian | DateCulture.ArabicUmAlQura => true,
     };
+    // The date part in the culture's calendar (the weekday and the time are the same in both).
+    var year = dt.year;
+    var month = dt.month;
+    var day = dt.day;
+    var hijri = false;
+    if (culture == DateCulture.ArabicUmAlQura) {
+        match (umAlQura(dt.year, dt.month, dt.day)) {
+            Some(h) => {
+                year = h[0];
+                month = h[1];
+                day = h[2];
+                hijri = true;
+            }
+            null => {}
+        }
+    }
     var out = String.create();
     let b = f.bytes();
     var k: usize = 0;
@@ -955,9 +980,9 @@ fn customDateTime(dt: borrow DateTime, f: StringView, culture: DateCulture) -> S
         }
         if (c == 'd') {
             if (run == 1) {
-                appendInt(mut out, dt.day);
+                appendInt(mut out, day);
             } else if (run == 2) {
-                padded(mut out, dt.day, 2);
+                padded(mut out, day, 2);
             } else {
                 let w = truncate<usize>(dayOfWeek(dt));
                 // The Arabic abbreviations are the full names.
@@ -966,19 +991,19 @@ fn customDateTime(dt: borrow DateTime, f: StringView, culture: DateCulture) -> S
             }
         } else if (c == 'M') {
             if (run == 1) {
-                appendInt(mut out, dt.month);
+                appendInt(mut out, month);
             } else if (run == 2) {
-                padded(mut out, dt.month, 2);
+                padded(mut out, month, 2);
             } else {
-                let m = truncate<usize>(dt.month - 1);
-                let name = if (arabic) ARABIC_MONTH_NAMES[m] else MONTH_NAMES[m];
+                let m = truncate<usize>(month - 1);
+                let name = if (hijri) HIJRI_MONTH_NAMES[m] else if (arabic) ARABIC_MONTH_NAMES[m] else MONTH_NAMES[m];
                 let _ = out.append(if (run == 3 && !arabic) firstChars(name, 3) else name);
             }
         } else if (c == 'y') {
             if (run <= 2) {
-                padded(mut out, dt.year % 100, run);
+                padded(mut out, year % 100, run);
             } else {
-                padded(mut out, dt.year, run);
+                padded(mut out, year, run);
             }
         } else if (c == 'h') {
             let h12 = if (dt.hour % 12 == 0) 12 else dt.hour % 12;

@@ -216,3 +216,27 @@ fn frameworkRoundsHalfAwayFromZero() -> Result<void, TestFailure> {
     money.framework = true;
     return Check.equalText("\u{00A4}2.50", formatC(2.495, 2, money).view());
 }
+
+@test
+fn aHijriSessionWritesDatesInUmAlQura() -> Result<void, TestFailure> {
+    // 2026-12-01 is 21 Jumada al-Akhirah 1448 (UmAlQuraCalendar); the time and weekday are unchanged.
+    let dt = DateTime { year: 2026, month: 12, day: 1, hour: 14, minute: 5, second: 9, ticks: 0 };
+    Check.equalText("21/06/1448", formatDateTimeIn(dt, "d", DateCulture.ArabicUmAlQura).view())?;
+    // As .NET Framework 4.8 wrote them on Windows (ar-SA, UmAlQuraCalendar, dd/MM/yyyy).
+    let formats: [StringView; 8] = ["D", "f", "F", "M", "Y", "ddd", "MMMM", "T"];
+    let wanted: [StringView; 8] = ["21/جمادى الثانية/1448", "21/جمادى الثانية/1448 02:05 م",
+        "21/جمادى الثانية/1448 02:05:09 م", "21 جمادى الثانية", "جمادى الثانية, 1448", "الثلاثاء", "جمادى الثانية",
+        "02:05:09 م"];
+    for (k in 0..8usize) {
+        Check.equalText(wanted[k], formatDateTimeIn(dt, formats[k], DateCulture.ArabicUmAlQura).view())?;
+    }
+    Check.equalText("21/06/1448 02:05 م", formatDateTimeIn(dt, "g", DateCulture.ArabicUmAlQura).view())?;
+    // 2027-01-30 is 22 Sha'ban 1448; 2026-11-01 21 Jumada al-Ula.
+    let a = DateTime { year: 2027, month: 1, day: 30, hour: 0, minute: 0, second: 0, ticks: 0 };
+    Check.equalText("1448/08/22", formatDateTimeIn(a, "yyyy/MM/dd", DateCulture.ArabicUmAlQura).view())?;
+    let b = DateTime { year: 2026, month: 11, day: 1, hour: 0, minute: 0, second: 0, ticks: 0 };
+    Check.equalText("21/05/48", formatDateTimeIn(b, "dd/MM/yy", DateCulture.ArabicUmAlQura).view())?;
+    // Outside the calendar's range: Gregorian.
+    let c = DateTime { year: 1800, month: 3, day: 4, hour: 0, minute: 0, second: 0, ticks: 0 };
+    return Check.equalText("04/03/1800", formatDateTimeIn(c, "d", DateCulture.ArabicUmAlQura).view());
+}
