@@ -625,14 +625,18 @@ const FONT: [u8; 315] = [
 ];
 
 /// `b` as a PNG `height` pixels tall, each module `modulePx` wide, a quiet zone of ten modules each side; its text
-/// under the bars when `caption` (dots of height / 40 pixels).
+/// under the bars when `caption` (dots of height / 40 pixels), the image widened for a text wider than the bars (the
+/// bars centred).
 public fn barcode1dPng(b: borrow Barcode1d, modulePx: i64, height: i64, caption: bool) -> Vector<u8> {
     let m = modulePx.max(1);
     let quiet: i64 = 10;
-    let width = (truncate<i64>(b.modules.length) + 2 * quiet) * m;
     let h = height.max(10);
     let dot = (h / 40).max(1);
     let textHeight = if (caption && b.text.length > 0) dot * 9 else 0;
+    let barsWidth = (truncate<i64>(b.modules.length) + 2 * quiet) * m;
+    let textWide = if (textHeight > 0) truncate<i64>(b.text.bytes().length) * dot * 6 + dot * 3 else 0;
+    let width = barsWidth.max(textWide);
+    let left = (width - barsWidth) / 2;
     let barHeight = h - textHeight;
     var canvas = Canvas.create(width, h);
     let black = Color.black();
@@ -643,8 +647,8 @@ public fn barcode1dPng(b: borrow Barcode1d, modulePx: i64, height: i64, caption:
             while (end < b.modules.length && b.modules[end]) {
                 end += 1;
             }
-            let x1 = (quiet + truncate<i64>(k)) * m;
-            let x2 = (quiet + truncate<i64>(end)) * m - 1;
+            let x1 = left + (quiet + truncate<i64>(k)) * m;
+            let x2 = left + (quiet + truncate<i64>(end)) * m - 1;
             canvas.fillRect(round<f64>(x1), 0.0, round<f64>(x2), round<f64>(barHeight - 1), black, null, 1.0);
             k = end;
         } else {
