@@ -193,3 +193,24 @@ fn aFormatsListFormatsEachExpression() -> Result<void, TestFailure> {
     Check.isTrue(got.view().contains("text=\"1,234.5|4,784.07|(1,234.50)\""), "each expression its format")?;
     return Check.isTrue(got.view().contains("text=\"4,784.07\""), "a negative by the picture's second section");
 }
+
+/// GrowToBottom: a cell reaches its band's bottom once another cell of the row has grown the band; one without it
+/// keeps its height.
+@test
+fn aGrowToBottomCellReachesTheBandsBottom() -> Result<void, TestFailure> {
+    let frx = "<?xml version=\"1.0\" encoding=\"utf-8\"?><Report><Dictionary><BusinessObjectDataSource Name=\"data\" ReferenceName=\"data\" DataType=\"null\" Enabled=\"true\"><Column Name=\"Name\" DataType=\"System.String\"/></BusinessObjectDataSource></Dictionary><ReportPage Name=\"Page1\"><DataBand Name=\"Data1\" Width=\"718.2\" Height=\"20\" CanGrow=\"true\" DataSource=\"data\"><TextObject Name=\"Tall\" Width=\"100\" Height=\"20\" CanGrow=\"true\" Text=\"[data.Name]\"/><TextObject Name=\"Low\" Left=\"100\" Top=\"5\" Width=\"100\" Height=\"15\" GrowToBottom=\"true\" Text=\"x\"/><TextObject Name=\"Kept\" Left=\"200\" Width=\"100\" Height=\"20\" Text=\"y\"/></DataBand></ReportPage></Report>";
+    let report = match (loadReport(frx.bytes())) {
+        Ok(r) => r,
+        Err(_) => { return Err(TestFailure.create("the report did not load")); }
+    };
+    let root = parseXml(frx.bytes())!;
+    var data = DataSet.create(Schema.read(root));
+    match (data.register("data", "[{\"Name\":\"a\\nb\\nc\"}]".bytes())) {
+        Ok() => {}
+        Err(_) => { return Err(TestFailure.create("the data did not read")); }
+    }
+    let pages = preparePages(report, data, Handlers.create(), NewlinesOnly.create(), testNow());
+    let got = dumpPrepared(report, pages);
+    Check.isTrue(got.view().contains("\"Low\" box=100000,5000,100000,43000 "), "down to the grown band's bottom")?;
+    return Check.isTrue(got.view().contains("\"Kept\" box=200000,0,100000,20000 "), "the others keep theirs");
+}

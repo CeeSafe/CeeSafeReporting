@@ -999,6 +999,13 @@ impl<region r> Engine<r> {
         }
         let bandHeight = this.calcHeight(k);
         this.bands[k].c.height = bandHeight;
+        // GrowToBottom: the object reaches the band's bottom, so a row's cells are as tall as its tallest.
+        for (j in 0..this.bands[k].c.children.length) {
+            let o = borrow mut this.bands[k].c.children[j];
+            if (o.visible && o.growToBottom && bandHeight > o.top) {
+                o.height = bandHeight - o.top;
+            }
+        }
         this.bands[k].engineHeight = bandHeight;
         this.bands[k].hasEngineHeight = true;
         let kind = this.kind(k);
