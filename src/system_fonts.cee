@@ -14,12 +14,15 @@ const FONT_DIRS: [StringView; 13] = [
 /// Android's are Roboto and Droid Sans.
 const FALLBACK_FAMILIES: [StringView; 6] = ["Arial", "Liberation Sans", "DejaVu Sans", "Noto Sans", "Roboto", "Droid Sans"];
 
-/// Faces for the scripts a report's own families may lack, added as fallbacks where the system has them (Android's
-/// Roboto has no Arabic; a receipt has Arabic).
-const SCRIPT_FAMILIES: [StringView; 2] = ["Noto Naskh Arabic", "Noto Sans Arabic"];
+/// Faces for the scripts and symbols a report's own families may lack, added as fallbacks where the system has them
+/// (Android's Roboto has no Arabic; a receipt has Arabic; Arial has no ballot boxes, ☐ ☑, nor ◉, which a form's
+/// marks are drawn with: Windows' Segoe UI Symbol, Office's and macOS's Arial Unicode, Linux's DejaVu and Noto have
+/// them).
+const SCRIPT_FAMILIES: [StringView; 6] = ["Noto Naskh Arabic", "Noto Sans Arabic", "Segoe UI Symbol",
+    "Arial Unicode MS", "DejaVu Sans", "Noto Sans Symbols 2"];
 
 /// Windows' file names (FontBridge's WindowsFileStems): regular, bold, italic, bold italic.
-const WINDOWS_STEMS: [StringView; 50] = [
+const WINDOWS_STEMS: [StringView; 60] = [
     "Arial", "arial", "arialbd", "ariali", "arialbi",
     "Times New Roman", "times", "timesbd", "timesi", "timesbi",
     "Courier New", "cour", "courbd", "couri", "courbi",
@@ -30,6 +33,8 @@ const WINDOWS_STEMS: [StringView; 50] = [
     "Trebuchet MS", "trebuc", "trebucbd", "trebucit", "trebucbi",
     "Tahoma", "tahoma", "tahomabd", "tahoma", "tahomabd",
     "Comic Sans MS", "comic", "comicbd", "comici", "comicz",
+    "Arial Unicode MS", "ARIALUNI", "ARIALUNI", "ARIALUNI", "ARIALUNI",
+    "Segoe UI Symbol", "seguisym", "seguisym", "seguisym", "seguisym",
 ];
 
 fn fontFileBytes(path: StringView) -> Vector<u8> {
@@ -70,7 +75,7 @@ fn replaced(s: StringView, from: u8, to: StringView) -> String {
 /// BuildFileStemCandidates: the names a face of `family` may have, most specific first.
 fn stems(family: StringView, bold: bool, italic: bool) -> Vector<String> {
     var out = Vector<String>.create();
-    for (k in 0..10usize) {
+    for (k in 0..12usize) {
         if (sameIgnoringCase(WINDOWS_STEMS[k * 5], family)) {
             let column: usize = if (bold && italic) 4 else if (bold) 2 else if (italic) 3 else 1;
             let _ = out.push(copyOf(WINDOWS_STEMS[k * 5 + column]));
@@ -103,6 +108,11 @@ fn stems(family: StringView, bold: bool, italic: bool) -> Vector<String> {
     }
     let _ = out.push(copyOf(noSpace.view()));
     let _ = out.push(copyOf(dashed.view()));
+    // macOS names Office's "Arial Unicode MS" "Arial Unicode.ttf".
+    let b = family.bytes();
+    if (b.length > 3 && sameIgnoringCase(StringView.fromUtf8(b[b.length - 3..]) ?? "", " MS")) {
+        let _ = out.push(copyOf(StringView.fromUtf8(b[..b.length - 3]) ?? ""));
+    }
     return out;
 }
 
