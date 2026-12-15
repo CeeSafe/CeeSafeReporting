@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: MIT
+// The 1D encoders: the standards' published examples (check digits, module counts), and every symbology drawn to
+// out/barcode-<name>.png. Those were read back by an independent decoder, ZXing.Net 0.16.10 (2026-12-15): each gave its
+// symbology and text, with Code 39's check digit and GS1-128's FNC1.
+
+fn writePng(name: StringView, b: borrow Barcode1d) {
+    var path = copyOf("out/barcode-");
+    let _ = path.append(name);
+    let _ = path.append(".png");
+    let png = barcode1dPng(b, 4, 280, true);
+    match (File.create(path.view())) {
+        Ok(f) => {
+            var file = f;
+            let _ = file.write(png.view());
+        }
+        Err(_) => {}
+    }
+}
+
+fn encoded(s: Symbology, data: StringView, name: StringView) -> Result<Barcode1d, TestFailure> {
+    match (encode1d(s, data)) {
+        Some(b) => {
+            writePng(name, b);
+            return Ok(b);
+        }
+        null => { return Err(TestFailure.create("not encoded")); }
+    }
+}
+
+@test
+fn eanAndUpcComputeTheirCheckDigits() -> Result<void, TestFailure> {
+    // EAN-13 4006381333931, EAN-8 96385074, UPC-A 036000291452 and UPC-E 04252614 are the standards' examples.
+    let a = encoded(Symbology.Ean13, "400638133393", "ean13")?;
+    Check.equalText("4006381333931", a.text.view())?;
+    Check.equalI64(95, truncate<i64>(a.modules.length))?;
+    let b = encoded(Symbology.Ean8, "9638507", "ean8")?;
+    Check.equalText("96385074", b.text.view())?;
+    Check.equalI64(67, truncate<i64>(b.modules.length))?;
+    let c = encoded(Symbology.UpcA, "03600029145", "upca")?;
+    Check.equalText("036000291452", c.text.view())?;
+    let d = encoded(Symbology.UpcE, "0425261", "upce")?;
+    Check.equalText("04252614", d.text.view())?;
+    Check.equalI64(51, truncate<i64>(d.modules.length))?;
+    // A given check digit is computed again; letters are refused.
+    let e = encode1d(Symbology.Ean13, "4006381333930")!;
+    Check.equalText("4006381333931", e.text.view())?;
+    return Check.isTrue(encode1d(Symbology.Ean13, "12A4").isNull(), "letters in EAN-13");
+}
+
+@test
+fn everySymbologyDraws() -> Result<void, TestFailure> {
+    // Code 39's mod-43 check of CODE39 is W (12 + 24 + 13 + 14 + 3 + 9 = 75).
+    let a = encoded(Symbology.Code39Check, "CODE39", "code39check")?;
+    Check.equalText("CODE39", a.text.view())?;
+    // Fifteen modules a character (three wide elements of three) and its gap, start and stop included, less the last
+    // gap.
+    let b = encoded(Symbology.Code39, "0100001", "code39")?;
+    Check.equalI64(9 * 16 - 1, truncate<i64>(b.modules.length))?;
+    // Code 128: eleven modules a symbol, the stop thirteen.
+    let c = encoded(Symbology.Code128B, "Item-42", "code128b")?;
+    Check.equalI64(11 * 9 + 13, truncate<i64>(c.modules.length))?;
+    let d = encoded(Symbology.Code128C, "100001", "code128c")?;
+    Check.equalI64(11 * 5 + 13, truncate<i64>(d.modules.length))?;
+    let _ = encoded(Symbology.Code128A, "ABC-12", "code128a")?;
+    let _ = encoded(Symbology.Gs1128C, "0101234567890128", "gs1128c")?;
+    let _ = encoded(Symbology.Code93, "CODE93", "code93")?;
+    let _ = encoded(Symbology.Itf, "12345670", "itf")?;
+    let e = encoded(Symbology.Codabar, "40156", "codabar")?;
+    Check.equalText("40156", e.text.view())?;
+    // Code 128 C takes digits only.
+    return Check.isTrue(encode1d(Symbology.Code128C, "12a").isNull(), "letters in Code 128 C");
+}
+
+@test
+fn savedBokaiTypesMapToSymbologies() -> Result<void, TestFailure> {
+    Check.isTrue(symbologyOfBokai(6) == Symbology.Code39, "6 is CODE39")?;
+    Check.isTrue(symbologyOfBokai(9) == Symbology.UpcE, "9 is UPCE")?;
+    Check.isTrue(symbologyOfBokai(24) == Symbology.Code128B, "24 is CODE128B")?;
+    return Check.isTrue(symbologyOfBokai(22) == Symbology.Code128B, "POSTNET has no encoder: Code 128 B");
+}

@@ -1,0 +1,679 @@
+// SPDX-License-Identifier: MIT
+// One-dimensional barcodes, written from the symbologies' published standards: Code 39 (with or without its mod-43
+// check), Code 93, Code 128 (code sets A, B, C, and GS1-128 with FNC1), EAN-13, EAN-8, UPC-A, UPC-E, Interleaved 2 of
+// 5 and Codabar. A barcode is its modules (dark or light, one unit each; a wide element is three) and the text shown
+// under it; barcode1dPng draws it black on white with a quiet zone of ten modules, the text in a 5x7 dot font.
+//
+// symbologyOfBokai maps the barcode types an app saved by number (the Bokai.Barcodes BarcodeType values the .NET
+// Murshisoft ERP kept in PrinterSettings) to these; a type without an encoder here (2 of 5, the EAN/UPC add-ons,
+// POSTNET, PLANET, MSI, Royal Mail) is drawn as Code 128 B.
+
+/// The symbologies there are encoders for.
+public enum Symbology {
+    Code39,
+    Code39Check,
+    Code93,
+    Code128A,
+    Code128B,
+    Code128C,
+    Gs1128A,
+    Gs1128B,
+    Gs1128C,
+    Ean13,
+    Ean8,
+    UpcA,
+    UpcE,
+    Itf,
+    Codabar,
+}
+
+/// The symbology a saved Bokai.Barcodes BarcodeType value stands for (Code 128 B for one without an encoder here).
+public fn symbologyOfBokai(value: i64) -> Symbology {
+    if (value == 1 || value == 10 || value == 11) {
+        return Symbology.Ean13;
+    }
+    if (value == 2 || value == 12 || value == 13) {
+        return Symbology.Ean8;
+    }
+    if (value == 3 || value == 14 || value == 15) {
+        return Symbology.UpcA;
+    }
+    if (value == 9 || value == 16 || value == 17) {
+        return Symbology.UpcE;
+    }
+    return match (value) {
+        4 => Symbology.Code39Check,
+        5 => Symbology.Codabar,
+        6 => Symbology.Code39,
+        8 => Symbology.Itf,
+        18 => Symbology.Gs1128A,
+        19 => Symbology.Gs1128B,
+        20 => Symbology.Gs1128C,
+        21 => Symbology.Code93,
+        23 => Symbology.Code128A,
+        25 => Symbology.Code128C,
+        _ => Symbology.Code128B,
+    };
+}
+
+/// A barcode: its modules, dark true, and the text shown under it.
+public struct Barcode1d {
+    public modules: Vector<bool>;
+    public text: String;
+}
+
+/// The modules being built.
+struct Bars {
+    m: Vector<bool>;
+
+    fn create() -> Bars => Bars { m: Vector<bool>.create() };
+
+    fn add(borrow mut this, dark: bool, width: i64) {
+        for (k in 0..width) {
+            let _ = this.m.push(dark);
+        }
+    }
+
+    /// `count` elements of a narrow/wide pattern, most significant bit first, a bar first when `barFirst`: 1 wide
+    /// (three modules), 0 narrow.
+    fn wideNarrow(borrow mut this, pattern: u32, count: u32, barFirst: bool) {
+        var k: u32 = 0;
+        while (k < count) {
+            let wide = ((pattern >> (count - 1 - k)) & 1) == 1;
+            let dark = if (barFirst) k % 2 == 0 else k % 2 == 1;
+            this.add(dark, if (wide) 3 else 1);
+            k += 1;
+        }
+    }
+
+    /// `count` modules, most significant bit first, 1 dark.
+    fn bits(borrow mut this, pattern: u32, count: u32) {
+        var k: u32 = 0;
+        while (k < count) {
+            this.add(((pattern >> (count - 1 - k)) & 1) == 1, 1);
+            k += 1;
+        }
+    }
+
+    /// Element widths in modules, a bar first.
+    fn widths(borrow mut this, w: StringView) {
+        var dark = true;
+        for (c in w.bytes()) {
+            this.add(dark, (c - '0') as i64);
+            dark = !dark;
+        }
+    }
+}
+
+fn bcIndex(set: StringView, c: u8) -> i64 {
+    let b = set.bytes();
+    for (k in 0..b.length) {
+        if (b[k] == c) {
+            return truncate<i64>(k);
+        }
+    }
+    return -1;
+}
+
+fn bcUpper(c: u8) -> u8 => if (c >= 'a' && c <= 'z') c - 32 else c;
+
+fn bcText(bytes: Slice<u8>) -> String {
+    var s = String.create();
+    let _ = s.append(StringView.fromUtf8(bytes) ?? "");
+    return s;
+}
+
+// ---- Code 39 and Code 93 --------------------------------------------------------------------------------------------
+
+const CODE39_SET: StringView = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%";
+
+/// Code 39's characters, nine elements each (bar, space, ... bar), 1 wide.
+const CODE39: [u32; 43] = [
+    0x034, 0x121, 0x061, 0x160, 0x031, 0x130, 0x070, 0x025, 0x124, 0x064, 0x109, 0x049, 0x148, 0x019, 0x118, 0x058,
+    0x00D, 0x10C, 0x04C, 0x01C, 0x103, 0x043, 0x142, 0x013, 0x112, 0x052, 0x007, 0x106, 0x046, 0x016, 0x181, 0x0C1,
+    0x1C0, 0x091, 0x190, 0x0D0, 0x085, 0x184, 0x0C4, 0x0A8, 0x0A2, 0x08A, 0x02A,
+];
+const CODE39_STAR: u32 = 0x094;
+
+fn code39(data: StringView, check: bool) -> Barcode1d? {
+    var values = Vector<i64>.create();
+    var shown = Vector<u8>.create();
+    for (c in data.bytes()) {
+        let u = bcUpper(c);
+        let v = bcIndex(CODE39_SET, u);
+        if (v < 0) {
+            return null;
+        }
+        let _ = values.push(v);
+        let _ = shown.push(u);
+    }
+    if (values.length == 0) {
+        return null;
+    }
+    if (check) {
+        var sum: i64 = 0;
+        for (v in values) {
+            sum += v;
+        }
+        let _ = values.push(sum % 43);
+    }
+    var b = Bars.create();
+    b.wideNarrow(CODE39_STAR, 9, true);
+    for (v in values) {
+        b.add(false, 1);
+        b.wideNarrow(CODE39[truncate<usize>(v)], 9, true);
+    }
+    b.add(false, 1);
+    b.wideNarrow(CODE39_STAR, 9, true);
+    return Barcode1d { modules: b.m, text: bcText(shown.view()) };
+}
+
+/// Code 93's characters, nine modules each: CODE39_SET's, then the shift characters ($) (%) (/) (+), then the start
+/// and stop character.
+const CODE93: [u32; 48] = [
+    0x114, 0x148, 0x144, 0x142, 0x128, 0x124, 0x122, 0x150, 0x112, 0x10A, 0x1A8, 0x1A4, 0x1A2, 0x194, 0x192, 0x18A,
+    0x168, 0x164, 0x162, 0x134, 0x11A, 0x158, 0x14C, 0x146, 0x12C, 0x116, 0x1B4, 0x1B2, 0x1AC, 0x1A6, 0x196, 0x19A,
+    0x16C, 0x166, 0x136, 0x13A, 0x12E, 0x1D4, 0x1D2, 0x1CA, 0x16E, 0x176, 0x1AE, 0x126, 0x1DA, 0x1D6, 0x132, 0x15E,
+];
+
+/// A Code 93 check character over `values`: weights 1 to `cycle` from the right, mod 47.
+fn code93Check(values: borrow Vector<i64>, cycle: i64) -> i64 {
+    var sum: i64 = 0;
+    var weight: i64 = 1;
+    var k = values.length;
+    while (k > 0) {
+        k -= 1;
+        sum += values[k] * weight;
+        weight += 1;
+        if (weight > cycle) {
+            weight = 1;
+        }
+    }
+    return sum % 47;
+}
+
+fn code93(data: StringView) -> Barcode1d? {
+    var values = Vector<i64>.create();
+    var shown = Vector<u8>.create();
+    for (c in data.bytes()) {
+        let u = bcUpper(c);
+        let v = bcIndex(CODE39_SET, u);
+        if (v < 0) {
+            return null;
+        }
+        let _ = values.push(v);
+        let _ = shown.push(u);
+    }
+    if (values.length == 0) {
+        return null;
+    }
+    let c = code93Check(values, 20);
+    let _ = values.push(c);
+    let k = code93Check(values, 15);
+    let _ = values.push(k);
+    var b = Bars.create();
+    b.bits(CODE93[47], 9);
+    for (v in values) {
+        b.bits(CODE93[truncate<usize>(v)], 9);
+    }
+    b.bits(CODE93[47], 9);
+    b.add(true, 1);
+    return Barcode1d { modules: b.m, text: bcText(shown.view()) };
+}
+
+// ---- Code 128 -------------------------------------------------------------------------------------------------------
+
+/// Code 128's symbols 0 to 106, element widths (the stop's seven).
+const CODE128: [StringView; 107] = [
+    "212222", "222122", "222221", "121223", "121322", "131222", "122213", "122312", "132212", "221213",
+    "221312", "231212", "112232", "122132", "122231", "113222", "123122", "123221", "223211", "221132",
+    "221231", "213212", "223112", "312131", "311222", "321122", "321221", "312212", "322112", "322211",
+    "212123", "212321", "232121", "111323", "131123", "131321", "112313", "132113", "132311", "211313",
+    "231113", "231311", "112133", "112331", "132131", "113123", "113321", "133121", "313121", "211331",
+    "231131", "213113", "213311", "213131", "311123", "311321", "331121", "312113", "312311", "332111",
+    "314111", "221411", "431111", "111224", "111422", "121124", "121421", "141122", "141221", "112214",
+    "112412", "122114", "122411", "142112", "142211", "241211", "221114", "413111", "241112", "134111",
+    "111242", "121142", "121241", "114212", "124112", "124211", "411212", "421112", "421211", "212141",
+    "214121", "412121", "111143", "111341", "131141", "114113", "114311", "411113", "411311", "113141",
+    "114131", "311141", "411131", "211412", "211214", "211232", "2331112",
+];
+
+/// `data` in code set `set` (0 A, 1 B, 2 C), FNC1 first for GS1-128.
+fn code128(data: StringView, set: i64, gs1: bool) -> Barcode1d? {
+    var values = Vector<i64>.create();
+    let _ = values.push(103 + set);
+    if (gs1) {
+        let _ = values.push(102);
+    }
+    let bytes = data.bytes();
+    if (bytes.length == 0) {
+        return null;
+    }
+    var shown = Vector<u8>.create();
+    if (set == 2) {
+        for (c in bytes) {
+            if (c < '0' || c > '9') {
+                return null;
+            }
+        }
+        // An odd number of digits starts with a zero.
+        if (bytes.length % 2 == 1) {
+            let _ = shown.push('0');
+        }
+        for (c in bytes) {
+            let _ = shown.push(c);
+        }
+        var k: usize = 0;
+        while (k < shown.length) {
+            let _ = values.push(((shown[k] - '0') as i64) * 10 + ((shown[k + 1] - '0') as i64));
+            k += 2;
+        }
+    } else {
+        for (c in bytes) {
+            let v = c as i64;
+            if (set == 0) {
+                if (v < 32) {
+                    let _ = values.push(v + 64);
+                } else if (v < 96) {
+                    let _ = values.push(v - 32);
+                } else {
+                    return null;
+                }
+            } else if (v >= 32 && v < 128) {
+                let _ = values.push(v - 32);
+            } else {
+                return null;
+            }
+            if (v >= 32) {
+                let _ = shown.push(c);
+            }
+        }
+    }
+    var sum = values[0];
+    for (k in 1..values.length) {
+        sum += values[k] * truncate<i64>(k);
+    }
+    let _ = values.push(sum % 103);
+    let _ = values.push(106);
+    var b = Bars.create();
+    for (v in values) {
+        b.widths(CODE128[truncate<usize>(v)]);
+    }
+    return Barcode1d { modules: b.m, text: bcText(shown.view()) };
+}
+
+// ---- EAN and UPC ----------------------------------------------------------------------------------------------------
+
+/// The L (odd parity) codes; G is R reversed, R is L inverted.
+const EAN_L: [u32; 10] = [0x0D, 0x19, 0x13, 0x3D, 0x23, 0x31, 0x2F, 0x3B, 0x37, 0x0B];
+const EAN_G: [u32; 10] = [0x27, 0x33, 0x1B, 0x21, 0x1D, 0x39, 0x05, 0x11, 0x09, 0x17];
+/// EAN-13's first digit: which of digits 2 to 7 are G (bit 5 for digit 2).
+const EAN13_PARITY: [u32; 10] = [0x00, 0x0B, 0x0D, 0x0E, 0x13, 0x19, 0x1C, 0x15, 0x16, 0x1A];
+/// UPC-E with number system 0, by its check digit: which of the six digits are G (even), bit 5 the first.
+const UPCE_PARITY: [u32; 10] = [0x38, 0x34, 0x32, 0x31, 0x2C, 0x26, 0x23, 0x2A, 0x29, 0x25];
+
+/// The digits of `data` as numbers, or null when it has another character or more than `most`.
+fn bcDigits(data: StringView, most: usize) -> Vector<i64>? {
+    var out = Vector<i64>.create();
+    for (c in data.bytes()) {
+        if (c < '0' || c > '9') {
+            return null;
+        }
+        let _ = out.push((c - '0') as i64);
+    }
+    if (out.length > most) {
+        return null;
+    }
+    return out;
+}
+
+/// `d` left-padded with zeros to `n` digits.
+fn zeroPadded(d: Vector<i64>, n: usize) -> Vector<i64> {
+    var out = Vector<i64>.create();
+    var k = d.length;
+    while (k < n) {
+        let _ = out.push(0);
+        k += 1;
+    }
+    for (v in d) {
+        let _ = out.push(v);
+    }
+    return out;
+}
+
+/// The EAN/UPC check digit of `d`: weight 3 on the digit next to the check, alternating.
+fn eanCheck(d: borrow Vector<i64>) -> i64 {
+    var sum: i64 = 0;
+    var three = true;
+    var k = d.length;
+    while (k > 0) {
+        k -= 1;
+        sum += d[k] * (if (three) 3 else 1);
+        three = !three;
+    }
+    return (10 - sum % 10) % 10;
+}
+
+fn bcDigitsText(d: borrow Vector<i64>) -> String {
+    var s = String.create();
+    for (v in d) {
+        let _ = s.appendNumber(truncate<u64>(v));
+    }
+    return s;
+}
+
+/// EAN-13 of twelve digits (a thirteenth, the check, is computed again).
+fn ean13Of(twelve: Vector<i64>) -> Barcode1d {
+    var d = twelve;
+    let c = eanCheck(d);
+    let _ = d.push(c);
+    var b = Bars.create();
+    b.bits(0x5, 3);
+    let parity = EAN13_PARITY[truncate<usize>(d[0])];
+    for (k in 1..7usize) {
+        let g = ((parity >> (6 - k)) & 1) == 1;
+        let v = truncate<usize>(d[k]);
+        b.bits(if (g) EAN_G[v] else EAN_L[v], 7);
+    }
+    b.bits(0x0A, 5);
+    for (k in 7..13usize) {
+        b.bits(EAN_L[truncate<usize>(d[k])] ^ 0x7F, 7);
+    }
+    b.bits(0x5, 3);
+    return Barcode1d { modules: b.m, text: bcDigitsText(d) };
+}
+
+fn ean13(data: StringView) -> Barcode1d? {
+    let d = bcDigits(data, 13)?;
+    if (d.length == 0) {
+        return null;
+    }
+    var twelve = zeroPadded(d, 12);
+    if (twelve.length == 13) {
+        let _ = twelve.pop();
+    }
+    return ean13Of(twelve);
+}
+
+fn upcA(data: StringView) -> Barcode1d? {
+    let d = bcDigits(data, 12)?;
+    if (d.length == 0) {
+        return null;
+    }
+    var eleven = zeroPadded(d, 11);
+    if (eleven.length == 12) {
+        let _ = eleven.pop();
+    }
+    // UPC-A is EAN-13 with a leading zero; its text is the twelve digits.
+    var b = ean13Of(zeroPadded(eleven, 12));
+    let t = copyOf(b.text.view());
+    b.text = bcText(t.bytes()[1..]);
+    return b;
+}
+
+fn ean8(data: StringView) -> Barcode1d? {
+    let d = bcDigits(data, 8)?;
+    if (d.length == 0) {
+        return null;
+    }
+    var seven = zeroPadded(d, 7);
+    if (seven.length == 8) {
+        let _ = seven.pop();
+    }
+    let c = eanCheck(seven);
+    let _ = seven.push(c);
+    var b = Bars.create();
+    b.bits(0x5, 3);
+    for (k in 0..4usize) {
+        b.bits(EAN_L[truncate<usize>(seven[k])], 7);
+    }
+    b.bits(0x0A, 5);
+    for (k in 4..8usize) {
+        b.bits(EAN_L[truncate<usize>(seven[k])] ^ 0x7F, 7);
+    }
+    b.bits(0x5, 3);
+    return Barcode1d { modules: b.m, text: bcDigitsText(seven) };
+}
+
+/// UPC-E: six digits (number system 0), seven (the number system, 0 or 1, first) or eight (the check last, computed
+/// again).
+fn upcE(data: StringView) -> Barcode1d? {
+    let d = bcDigits(data, 8)?;
+    if (d.length < 6) {
+        return null;
+    }
+    let system = if (d.length == 6) 0 else d[0];
+    if (system > 1) {
+        return null;
+    }
+    let first: usize = if (d.length == 6) 0 else 1;
+    var six = Vector<i64>.create();
+    for (k in first..(first + 6)) {
+        let _ = six.push(d[k]);
+    }
+    // The UPC-A it stands for, for the check digit.
+    var a = Vector<i64>.create();
+    let _ = a.push(system);
+    let last = six[5];
+    if (last <= 2) {
+        let v = [six[0], six[1], last, 0, 0, 0, 0, six[2], six[3], six[4]];
+        for (x in v) {
+            let _ = a.push(x);
+        }
+    } else if (last == 3) {
+        let v = [six[0], six[1], six[2], 0, 0, 0, 0, 0, six[3], six[4]];
+        for (x in v) {
+            let _ = a.push(x);
+        }
+    } else if (last == 4) {
+        let v = [six[0], six[1], six[2], six[3], 0, 0, 0, 0, 0, six[4]];
+        for (x in v) {
+            let _ = a.push(x);
+        }
+    } else {
+        let v = [six[0], six[1], six[2], six[3], six[4], 0, 0, 0, 0, last];
+        for (x in v) {
+            let _ = a.push(x);
+        }
+    }
+    let check = eanCheck(a);
+    var parity = UPCE_PARITY[truncate<usize>(check)];
+    if (system == 1) {
+        parity = parity ^ 0x3F;
+    }
+    var b = Bars.create();
+    b.bits(0x5, 3);
+    for (k in 0..6usize) {
+        let g = ((parity >> (5 - k)) & 1) == 1;
+        let v = truncate<usize>(six[k]);
+        b.bits(if (g) EAN_G[v] else EAN_L[v], 7);
+    }
+    b.bits(0x15, 6);
+    var shown = Vector<i64>.create();
+    let _ = shown.push(system);
+    for (x in six) {
+        let _ = shown.push(x);
+    }
+    let _ = shown.push(check);
+    return Barcode1d { modules: b.m, text: bcDigitsText(shown) };
+}
+
+// ---- Interleaved 2 of 5 and Codabar ---------------------------------------------------------------------------------
+
+/// The digits' five elements, 1 wide.
+const ITF: [u32; 10] = [0x06, 0x11, 0x09, 0x18, 0x05, 0x14, 0x0C, 0x03, 0x12, 0x0A];
+
+fn itf(data: StringView) -> Barcode1d? {
+    var d = bcDigits(data, 80)?;
+    if (d.length == 0) {
+        return null;
+    }
+    // Pairs: an odd count starts with a zero.
+    if (d.length % 2 == 1) {
+        let n = d.length + 1;
+        d = zeroPadded(d, n);
+    }
+    var b = Bars.create();
+    b.add(true, 1);
+    b.add(false, 1);
+    b.add(true, 1);
+    b.add(false, 1);
+    var k: usize = 0;
+    while (k < d.length) {
+        let bars = ITF[truncate<usize>(d[k])];
+        let spaces = ITF[truncate<usize>(d[k + 1])];
+        for (j in 0..5u32) {
+            b.add(true, if (((bars >> (4 - j)) & 1) == 1) 3 else 1);
+            b.add(false, if (((spaces >> (4 - j)) & 1) == 1) 3 else 1);
+        }
+        k += 2;
+    }
+    b.add(true, 3);
+    b.add(false, 1);
+    b.add(true, 1);
+    return Barcode1d { modules: b.m, text: bcDigitsText(d) };
+}
+
+const CODABAR_SET: StringView = "0123456789-$:/.+ABCD";
+/// Codabar's characters, seven elements (bar first), 1 wide.
+const CODABAR: [u32; 20] = [
+    0x03, 0x06, 0x09, 0x60, 0x12, 0x42, 0x21, 0x24, 0x30, 0x48, 0x0C, 0x18, 0x45, 0x51, 0x54, 0x15, 0x1A, 0x29, 0x0B,
+    0x0E,
+];
+
+/// Codabar: `data` between start and stop characters A (its own when it has them).
+fn codabar(data: StringView) -> Barcode1d? {
+    var chars = Vector<u8>.create();
+    for (c in data.bytes()) {
+        let _ = chars.push(bcUpper(c));
+    }
+    if (chars.length == 0) {
+        return null;
+    }
+    let ends = bcIndex("ABCD", chars[0]) >= 0 && chars.length > 1 && bcIndex("ABCD", chars[chars.length - 1]) >= 0;
+    var all = Vector<u8>.create();
+    if (!ends) {
+        let _ = all.push('A');
+    }
+    for (c in chars) {
+        let _ = all.push(c);
+    }
+    if (!ends) {
+        let _ = all.push('A');
+    }
+    var b = Bars.create();
+    for (k in 0..all.length) {
+        let v = bcIndex(CODABAR_SET, all[k]);
+        if (v < 0 || (v >= 16 && k > 0 && k + 1 < all.length)) {
+            return null;
+        }
+        if (k > 0) {
+            b.add(false, 1);
+        }
+        b.wideNarrow(CODABAR[truncate<usize>(v)], 7, true);
+    }
+    return Barcode1d { modules: b.m, text: bcText(chars.view()) };
+}
+
+/// `data` in `s`, or null when the symbology cannot hold it.
+public fn encode1d(s: Symbology, data: StringView) -> Barcode1d? => match (s) {
+    Symbology.Code39 => code39(data, false),
+    Symbology.Code39Check => code39(data, true),
+    Symbology.Code93 => code93(data),
+    Symbology.Code128A => code128(data, 0, false),
+    Symbology.Code128B => code128(data, 1, false),
+    Symbology.Code128C => code128(data, 2, false),
+    Symbology.Gs1128A => code128(data, 0, true),
+    Symbology.Gs1128B => code128(data, 1, true),
+    Symbology.Gs1128C => code128(data, 2, true),
+    Symbology.Ean13 => ean13(data),
+    Symbology.Ean8 => ean8(data),
+    Symbology.UpcA => upcA(data),
+    Symbology.UpcE => upcE(data),
+    Symbology.Itf => itf(data),
+    Symbology.Codabar => codabar(data),
+};
+
+// ---- drawing --------------------------------------------------------------------------------------------------------
+
+const FONT_SET: StringView = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%*:";
+/// A 5x7 dot font: seven rows of five dots each (bit 4 the left).
+const FONT: [u8; 315] = [
+    0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E, 0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E,
+    0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F, 0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E,
+    0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02, 0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E,
+    0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E, 0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08,
+    0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E, 0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C,
+    0x0E, 0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E,
+    0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E, 0x1C, 0x12, 0x11, 0x11, 0x11, 0x12, 0x1C,
+    0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F, 0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10,
+    0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F, 0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11,
+    0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E, 0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0C,
+    0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F,
+    0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11, 0x11, 0x11, 0x19, 0x15, 0x13, 0x11, 0x11,
+    0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E, 0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10,
+    0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D, 0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11,
+    0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E, 0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04,
+    0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04,
+    0x11, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0A, 0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11,
+    0x11, 0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F,
+    0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x0F, 0x14, 0x0E, 0x05, 0x1E, 0x04,
+    0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x00, 0x00, 0x04, 0x04, 0x1F, 0x04, 0x04, 0x00,
+    0x18, 0x19, 0x02, 0x04, 0x08, 0x13, 0x03, 0x00, 0x04, 0x15, 0x0E, 0x15, 0x04, 0x00,
+    0x00, 0x0C, 0x0C, 0x00, 0x0C, 0x0C, 0x00,
+];
+
+/// `b` as a PNG `height` pixels tall, each module `modulePx` wide, a quiet zone of ten modules each side; its text
+/// under the bars when `caption` (dots of height / 40 pixels).
+public fn barcode1dPng(b: borrow Barcode1d, modulePx: i64, height: i64, caption: bool) -> Vector<u8> {
+    let m = modulePx.max(1);
+    let quiet: i64 = 10;
+    let width = (truncate<i64>(b.modules.length) + 2 * quiet) * m;
+    let h = height.max(10);
+    let dot = (h / 40).max(1);
+    let textHeight = if (caption && b.text.length > 0) dot * 9 else 0;
+    let barHeight = h - textHeight;
+    var canvas = Canvas.create(width, h);
+    let black = Color.black();
+    var k: usize = 0;
+    while (k < b.modules.length) {
+        if (b.modules[k]) {
+            var end = k;
+            while (end < b.modules.length && b.modules[end]) {
+                end += 1;
+            }
+            let x1 = (quiet + truncate<i64>(k)) * m;
+            let x2 = (quiet + truncate<i64>(end)) * m - 1;
+            canvas.fillRect(round<f64>(x1), 0.0, round<f64>(x2), round<f64>(barHeight - 1), black, null, 1.0);
+            k = end;
+        } else {
+            k += 1;
+        }
+    }
+    if (textHeight > 0) {
+        let text = b.text.bytes();
+        let advance = dot * 6;
+        let textWidth = truncate<i64>(text.length) * advance - dot;
+        var x = (width - textWidth) / 2;
+        let y = barHeight + dot;
+        for (c in text) {
+            let g = bcIndex(FONT_SET, bcUpper(c));
+            if (g >= 0) {
+                for (row in 0..7usize) {
+                    let bits = FONT[truncate<usize>(g) * 7 + row];
+                    for (col in 0..5u8) {
+                        if (((bits >> (4 - col)) & 1) == 1) {
+                            let px = x + (col as i64) * dot;
+                            let py = y + truncate<i64>(row) * dot;
+                            canvas.fillRect(round<f64>(px), round<f64>(py), round<f64>(px + dot - 1),
+                                round<f64>(py + dot - 1), black, null, 1.0);
+                        }
+                    }
+                }
+            }
+            x += advance;
+        }
+    }
+    return canvas.png();
+}
