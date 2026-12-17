@@ -316,6 +316,11 @@ impl GlyphPen {
                 maxY = maxY.max(y);
             }
         }
+        if (canvas.smooth) {
+            this.smoothFill(mut canvas, color, clip, opacity, minY, maxY);
+            this.figures.clear();
+            return;
+        }
         let first = truncate<i64>(minY.floor());
         let last = truncate<i64>(maxY.ceil());
         var xs = Vector<f64>.create();
@@ -357,7 +362,89 @@ impl GlyphPen {
         }
         this.figures.clear();
     }
+
+    /// The figures, between `minY` and `maxY`, filled by the non-zero rule, each pixel by how much of it they cover:
+    /// its height sampled at SMOOTH_ROWS rows, its width measured.
+    fn smoothFill(borrow this, canvas: borrow mut Canvas, color: Color, clip: Clip, opacity: f64, minY: f64,
+        maxY: f64) {
+        var minX: f64 = 1.0e300;
+        var maxX: f64 = -1.0e300;
+        for (f in this.figures.view()) {
+            for (p in f.view()) {
+                minX = minX.min(p.x as f64);
+                maxX = maxX.max(p.x as f64);
+            }
+        }
+        let left = truncate<i64>(minX.floor()).max(canvas.clampX(clip.minX));
+        let right = truncate<i64>(maxX.floor()).min(canvas.clampX(clip.maxX));
+        let top = truncate<i64>(minY.floor()).max(canvas.clampY(clip.minY));
+        let bottom = truncate<i64>(maxY.floor()).min(canvas.clampY(clip.maxY));
+        if (left > right || top > bottom) {
+            return;
+        }
+        let wide = truncate<usize>(right - left + 1);
+        let from = round<f64>(left);
+        let to = from + round<f64>(right - left + 1);
+        let part = 1.0 / round<f64>(SMOOTH_ROWS);
+        var row = Vector<f64>.create();
+        for (k in 0..wide) {
+            let _ = row.push(0.0);
+        }
+        var xs = Vector<f64>.create();
+        var dirs = Vector<i64>.create();
+        for (y in top..bottom + 1) {
+            var any = false;
+            for (sub in 0..SMOOTH_ROWS) {
+                let sampleY = round<f64>(y) + (round<f64>(sub) + 0.5) * part;
+                xs.clear();
+                dirs.clear();
+                for (f in this.figures.view()) {
+                    let n = f.length;
+                    for (i in 0..n) {
+                        let p1 = f[i];
+                        let p2 = f[if (i + 1 < n) i + 1 else 0];
+                        let y1 = p1.y as f64;
+                        let y2 = p2.y as f64;
+                        if (sampleY < y1.min(y2) || sampleY >= y1.max(y2)) {
+                            continue;
+                        }
+                        let x1 = p1.x as f64;
+                        let x = x1 + ((p2.x as f64) - x1) * ((sampleY - y1) / (y2 - y1));
+                        insertCrossing(mut xs, mut dirs, x, if (y2 > y1) 1 else -1);
+                    }
+                }
+                var winding: i64 = 0;
+                for (i in 1..xs.length.max(1)) {
+                    winding += dirs[i - 1];
+                    let a = xs[i - 1].max(from) - from;
+                    let b = xs[i].min(to) - from;
+                    if (winding == 0 || b <= a) {
+                        continue;
+                    }
+                    any = true;
+                    var k = truncate<usize>(a.floor());
+                    while (k < wide && round<f64>(k) < b) {
+                        let at = round<f64>(k);
+                        row[k] += (b.min(at + 1.0) - a.max(at)) * part;
+                        k += 1;
+                    }
+                }
+            }
+            if (!any) {
+                continue;
+            }
+            for (k in 0..wide) {
+                if (row[k] > 0.0) {
+                    canvas.setPixel(left + truncate<i64>(k), y, color, opacity * row[k].min(1.0));
+                    row[k] = 0.0;
+                }
+            }
+        }
+    }
 }
+
+/// The rows a pixel's height is sampled at on a smooth canvas.
+const SMOOTH_ROWS: i64 = 8;
 
 /// Inserts a crossing keeping the list sorted by x.
 fn insertCrossing(xs: borrow mut Vector<f64>, dirs: borrow mut Vector<i64>, x: f64, dir: i64) {
@@ -590,20 +677,22 @@ fn drawText(canvas: borrow mut Canvas, fonts: borrow Fonts, t: borrow TextProps,
         drawTextIn(mut canvas, fonts, t, x, y, w, h, pxScale, dpi, color, shrink);
         return;
     }
-    // The text in black on a white canvas the box's height wide and its width high: no anti-aliasing, so a pixel is
-    // the text's or not.
-    var turned = Canvas.create(h, w);
+    // The text in black on a white canvas the box's height wide and its width high: how dark a pixel is there is how
+    // much of it is the text's (all or nothing, unless smooth).
+    var turned = if (canvas.smooth) Canvas.smoothed(h, w) else Canvas.create(h, w);
     drawTextIn(mut turned, fonts, t, 0, 0, h, w, pxScale, dpi, Color.rgb(0, 0, 0), shrink);
     for (v in 0..w) {
         for (u in 0..h) {
-            if (turned.rgb[truncate<usize>((v * h + u) * 3)] != 0) {
+            let light = turned.rgb[truncate<usize>((v * h + u) * 3)];
+            if (light == 255) {
                 continue;
             }
+            let opacity = 1.0 - round<f64>(light as i64) / 255.0;
             // 90°: the text's line runs up the box (u → from the bottom), its lines go right (v → from the left).
             if (up) {
-                canvas.setPixel(x + v, y + h - 1 - u, color, 1.0);
+                canvas.setPixel(x + v, y + h - 1 - u, color, opacity);
             } else {
-                canvas.setPixel(x + w - 1 - v, y + u, color, 1.0);
+                canvas.setPixel(x + w - 1 - v, y + u, color, opacity);
             }
         }
     }

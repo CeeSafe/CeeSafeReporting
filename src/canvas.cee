@@ -3,6 +3,9 @@
 // rounded to whole pixels (half to even, as .NET's Math.Round), a line stamped as squares along its length, a
 // polygon filled where its edges cross each row's centre, an image scaled by nearest neighbour. So a page is the
 // same pixels CosmoReport's ImageExport makes, and thresholds to the same dots for a thermal printer.
+//
+// A `smooth` canvas is for a screen: a pixel partly covered by a letter, a line or a scaled image takes part of its
+// colour, lines have their own width and dashes, and nothing is made wider than it is.
 
 /// Math.Round(x) as an integer: half to even.
 public fn roundEven(x: f64) -> i64 {
@@ -31,6 +34,8 @@ public struct Canvas {
     public width: i64;
     public height: i64;
     public rgb: Vector<u8>;
+    /// Drawn for a screen, anti-aliased; false: ImageExport's hard pixels.
+    public smooth: bool;
 
     public fn create(width: i64, height: i64) -> Canvas {
         let w = width.max(1);
@@ -39,7 +44,14 @@ public struct Canvas {
         for (k in 0..truncate<usize>(w * h * 3)) {
             let _ = rgb.push(255);
         }
-        return Canvas { width: w, height: h, rgb: rgb };
+        return Canvas { width: w, height: h, rgb: rgb, smooth: false };
+    }
+
+    /// A white canvas that draws smoothly.
+    public fn smoothed(width: i64, height: i64) -> Canvas {
+        var c = Canvas.create(width, height);
+        c.smooth = true;
+        return c;
     }
 
     fn clampX(borrow this, x: f64) -> i64 => roundEven(x).max(0).min(this.width - 1);
@@ -103,6 +115,89 @@ public struct Canvas {
         }
     }
 
+    /// A line of `lineWidth` pixels (at least one) with `dashes` (lengths on and off in pixels, from its start; none:
+    /// solid), for a smooth canvas: across or down the page whole pixels wide, so it stays crisp; else each pixel by
+    /// how near the line's middle it is.
+    public fn smoothLine(borrow mut this, x1: f64, y1: f64, x2: f64, y2: f64, lineWidth: f64, c: Color, opacity: f64,
+        dashes: Slice<f64>) {
+        let w = lineWidth.max(1.0);
+        let dx = x2 - x1;
+        let dy = y2 - y1;
+        let length = (dx * dx + dy * dy).sqrt();
+        if (length < 0.001) {
+            return;
+        }
+        let across = dy.abs() < 0.001;
+        if (across || dx.abs() < 0.001) {
+            let wide = roundEven(w).max(1);
+            let middle = if (across) y1 else x1;
+            let first = truncate<i64>((middle - round<f64>(wide) / 2.0 + 0.5).floor());
+            let from = if (across) x1.min(x2) else y1.min(y2);
+            let start = truncate<i64>((from + 0.5).floor());
+            let end = truncate<i64>((from + length + 0.5).floor()).max(start + 1);
+            for (along in start..end) {
+                let o = opacity * dashCover(round<f64>(along) - from, dashes);
+                for (k in first..first + wide) {
+                    if (across) {
+                        this.setPixel(along, k, c, o);
+                    } else {
+                        this.setPixel(k, along, c, o);
+                    }
+                }
+            }
+            return;
+        }
+        let half = w / 2.0;
+        let minX = truncate<i64>((x1.min(x2) - half - 1.0).floor()).max(0);
+        let maxX = truncate<i64>((x1.max(x2) + half + 1.0).ceil()).min(this.width - 1);
+        let minY = truncate<i64>((y1.min(y2) - half - 1.0).floor()).max(0);
+        let maxY = truncate<i64>((y1.max(y2) + half + 1.0).ceil()).min(this.height - 1);
+        for (y in minY..maxY + 1) {
+            for (x in minX..maxX + 1) {
+                let px = round<f64>(x) + 0.5 - x1;
+                let py = round<f64>(y) + 0.5 - y1;
+                let along = (px * dx + py * dy) / length;
+                let off = ((px * dy - py * dx) / length).abs();
+                let cover = (half + 0.5 - off).max(0.0).min(1.0) * (along + 0.5).max(0.0).min(1.0)
+                    * (length + 0.5 - along).max(0.0).min(1.0);
+                if (cover > 0.0) {
+                    this.setPixel(x, y, c, opacity * cover * dashCover(along - 0.5, dashes));
+                }
+            }
+        }
+    }
+
+    /// compositeImage on a smooth canvas: each pixel the mean of the image's pixels under it (so a large image made
+    /// small keeps its thin lines), those flattened onto white.
+    fn smoothImage(borrow mut this, minX: i64, minY: i64, destW: i64, destH: i64, pixels: Slice<u32>, srcW: i64,
+        srcH: i64, opacity: f64) {
+        for (y in 0..destH) {
+            let sy0 = y * srcH / destH;
+            let sy1 = ((y + 1) * srcH / destH).max(sy0 + 1);
+            for (x in 0..destW) {
+                let sx0 = x * srcW / destW;
+                let sx1 = ((x + 1) * srcW / destW).max(sx0 + 1);
+                var r: u64 = 0;
+                var g: u64 = 0;
+                var b: u64 = 0;
+                for (sy in sy0..sy1) {
+                    for (sx in sx0..sx1) {
+                        let p = pixels[truncate<usize>(sy * srcW + sx)] as u64;
+                        let a = (p >> 24) & 0xFF;
+                        let white = (255 - a) * 255;
+                        r += (p & 0xFF) * a + white;
+                        g += ((p >> 8) & 0xFF) * a + white;
+                        b += ((p >> 16) & 0xFF) * a + white;
+                    }
+                }
+                let n = truncate<u64>((sy1 - sy0) * (sx1 - sx0)) * 255;
+                let half = n / 2;
+                this.setPixel(minX + x, minY + y, Color.rgb(truncate<u8>((r + half) / n), truncate<u8>((g + half) / n),
+                    truncate<u8>((b + half) / n)), opacity);
+            }
+        }
+    }
+
     /// CompositeImage: `pixels` (straight-alpha RGBA, 0xAABBGGRR) scaled to the box by nearest neighbour, each
     /// flattened onto white first (ImageExport's FlattenToRgb).
     public fn compositeImage(borrow mut this, x1: f64, y1: f64, x2: f64, y2: f64, pixels: Slice<u32>, srcW: i64, srcH: i64,
@@ -120,6 +215,10 @@ public struct Canvas {
         }
         let destW = (maxX - minX + 1).max(1);
         let destH = (maxY - minY + 1).max(1);
+        if (this.smooth) {
+            this.smoothImage(minX, minY, destW, destH, pixels, srcW, srcH, o);
+            return;
+        }
         for (y in 0..destH) {
             let sy = (srcH - 1).min(y * srcH / destH);
             for (x in 0..destW) {
@@ -156,6 +255,31 @@ public struct Canvas {
     /// The canvas as a PNG.
     public fn png(borrow this) -> Vector<u8> =>
         encodePngRgb(truncate<usize>(this.width), truncate<usize>(this.height), this.rgb.view());
+}
+
+/// How much of the pixel from `at` to `at` + 1 along a line its dashes cover, 0 to 1; all of it with none.
+fn dashCover(at: f64, dashes: Slice<f64>) -> f64 {
+    var period: f64 = 0.0;
+    for (d in dashes) {
+        period += d;
+    }
+    if (period <= 0.0) {
+        return 1.0;
+    }
+    var cover: f64 = 0.0;
+    var start = (at / period).floor() * period;
+    while (start < at + 1.0) {
+        var edge = start;
+        for (k in 0..dashes.length) {
+            let next = edge + dashes[k];
+            if (k % 2 == 0) {
+                cover += (next.min(at + 1.0) - edge.max(at)).max(0.0);
+            }
+            edge = next;
+        }
+        start += period;
+    }
+    return cover.min(1.0);
 }
 
 fn abs(v: i64) -> i64 => if (v < 0) -v else v;
