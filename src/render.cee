@@ -18,20 +18,23 @@ public struct RenderOptions {
     /// A text that AutoShrinks made smaller until it fits, as the PDF export and FastReport's viewer do; ImageExport
     /// does not, so the receipt and paper options leave it off.
     public shrink: bool;
+    /// Anti-aliased, the borders' own widths and dashes, and the page's border drawn, as the PDF export draws them;
+    /// false: ImageExport's hard pixels.
+    public smooth: bool;
 
     /// ImageExport's: 203 dpi, monochrome at 180, packed.
     public fn receipt() -> RenderOptions => RenderOptions {
-        dpi: 203, monochrome: true, threshold: 180, packed: true, shrink: false,
+        dpi: 203, monochrome: true, threshold: 180, packed: true, shrink: false, smooth: false,
     };
 
     /// A page as it is on its paper, in colour, at `dpi`.
     public fn paper(dpi: i64) -> RenderOptions => RenderOptions {
-        dpi: dpi, monochrome: false, threshold: 180, packed: false, shrink: false,
+        dpi: dpi, monochrome: false, threshold: 180, packed: false, shrink: false, smooth: false,
     };
 
-    /// A page for the screen: the paper's, with AutoShrink, as a viewer shows it.
+    /// A page for the screen: the paper's, with AutoShrink and smooth, as a viewer shows it.
     public fn preview(dpi: i64) -> RenderOptions => RenderOptions {
-        dpi: dpi, monochrome: false, threshold: 180, packed: false, shrink: true,
+        dpi: dpi, monochrome: false, threshold: 180, packed: false, shrink: true, smooth: true,
     };
 }
 
@@ -89,7 +92,7 @@ public fn renderPage(report: borrow Report, prepared: borrow PreparedPage, fonts
     let w = roundEven((page.paperWidth as f64) * round<f64>(dpi) / 25.4).max(1);
     let h = roundEven((contentMm as f64) * round<f64>(dpi) / 25.4).max(1);
     var p = Painter {
-        canvas: Canvas.create(w, h),
+        canvas: if (options.smooth) Canvas.smoothed(w, h) else Canvas.create(w, h),
         page: page,
         fonts: fonts,
         dpi: dpi,
@@ -98,6 +101,9 @@ public fn renderPage(report: borrow Report, prepared: borrow PreparedPage, fonts
         watermarkText: report.framework,
     };
     p.watermark(false);
+    if (options.smooth) {
+        p.pageBorder();
+    }
     for (j in 0..prepared.bands.length) {
         let band = borrow prepared.bands[j].band;
         let top = tops[j];
@@ -150,6 +156,10 @@ impl<region r> Painter<r> {
         if (c.isTransparent()) {
             return;
         }
+        if (this.canvas.smooth) {
+            this.canvas.smoothLine(x1, y1, x2, y2, width, c, round<f64>(c.a as i64) / 255.0, [][..]);
+            return;
+        }
         this.canvas.strokeLine(x1, y1, x2, y2, width.max(1.0), c, round<f64>(c.a as i64) / 255.0);
     }
 
@@ -157,8 +167,63 @@ impl<region r> Painter<r> {
         if ((b.lines & flag) == 0) {
             return;
         }
+        if (this.canvas.smooth) {
+            this.smoothSide(line, round<f64>(x1), round<f64>(y1), round<f64>(x2), round<f64>(y2));
+            return;
+        }
         this.strokeLine(round<f64>(x1), round<f64>(y1), round<f64>(x2), round<f64>(y2), line.color,
             (line.width as f64) * this.pxScale);
+    }
+
+    /// A side as the PDF export draws it (its RenderBorderSide): dashed by its style, in line widths, a point wide
+    /// when it has no width, a double line as two a width to each side.
+    fn smoothSide(borrow mut this, line: BorderLine, x1: f64, y1: f64, x2: f64, y2: f64) {
+        if (line.color.isTransparent()) {
+            return;
+        }
+        let opacity = round<f64>(line.color.a as i64) / 255.0;
+        let w = (if (line.width > 0.0) line.width as f64 else 4.0 / 3.0) * this.pxScale;
+        if (line.style == LineStyle.Double) {
+            let across = (y1 - y2).abs() < 0.01;
+            let dx = if (across) 0.0 else w;
+            let dy = if (across) w else 0.0;
+            this.canvas.smoothLine(x1 - dx, y1 - dy, x2 - dx, y2 - dy, w, line.color, opacity, [][..]);
+            this.canvas.smoothLine(x1 + dx, y1 + dy, x2 + dx, y2 + dy, w, line.color, opacity, [][..]);
+            return;
+        }
+        // On and off in line widths, at least a pixel each so that they show.
+        let d = w.max(1.0);
+        match (line.style) {
+            LineStyle.Dash => {
+                this.canvas.smoothLine(x1, y1, x2, y2, w, line.color, opacity, [3.0 * d, 2.0 * d][..]);
+            }
+            LineStyle.Dot => { this.canvas.smoothLine(x1, y1, x2, y2, w, line.color, opacity, [d, d][..]); }
+            LineStyle.DashDot => {
+                this.canvas.smoothLine(x1, y1, x2, y2, w, line.color, opacity, [3.0 * d, 2.0 * d, d, 2.0 * d][..]);
+            }
+            LineStyle.DashDotDot => {
+                this.canvas.smoothLine(x1, y1, x2, y2, w, line.color, opacity,
+                    [3.0 * d, 2.0 * d, d, 2.0 * d, d, 2.0 * d][..]);
+            }
+            _ => { this.canvas.smoothLine(x1, y1, x2, y2, w, line.color, opacity, [][..]); }
+        }
+    }
+
+    /// The page's border around its printable area (the PDF export's RenderPageBorder).
+    fn pageBorder(borrow mut this) {
+        let b = this.page.border;
+        if (b.lines == 0) {
+            return;
+        }
+        let mm = round<f64>(this.dpi) / 25.4;
+        let x1 = roundEven((this.page.leftMargin as f64) * mm);
+        let y1 = roundEven((this.page.topMargin as f64) * mm);
+        let x2 = roundEven(((this.page.paperWidth - this.page.rightMargin) as f64) * mm);
+        let y2 = roundEven(((this.page.paperHeight - this.page.bottomMargin) as f64) * mm);
+        this.side(b, LINE_TOP, b.top, x1, y1, x2, y1);
+        this.side(b, LINE_BOTTOM, b.bottom, x1, y2, x2, y2);
+        this.side(b, LINE_LEFT, b.left, x1, y1, x1, y2);
+        this.side(b, LINE_RIGHT, b.right, x2, y1, x2, y2);
     }
 
     /// RenderFillAndBorder: the fill, then the border's top, bottom, left and right.

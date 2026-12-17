@@ -373,6 +373,69 @@ fn thePreviewShrinksTexts() -> Result<void, TestFailure> {
     return Check.isTrue(differ > 0, "a shrunk text is drawn smaller");
 }
 
+/// A smooth canvas: a line is as wide as it is, a dotted one has gaps, an image made small keeps its mean.
+@test
+fn aSmoothCanvasDrawsWhatIsThere() -> Result<void, TestFailure> {
+    var c = Canvas.smoothed(20, 9);
+    let black = Color.rgb(0, 0, 0);
+    c.smoothLine(2.0, 2.0, 12.0, 2.0, 1.0, black, 1.0, [][..]);
+    c.smoothLine(2.0, 6.0, 12.0, 6.0, 1.0, black, 1.0, [1.0, 1.0][..]);
+    var solid = 0;
+    var dotted = 0;
+    var other = 0;
+    for (y in 0usize..9) {
+        for (x in 0usize..20) {
+            if (c.rgb[(y * 20 + x) * 3] == 255) {
+                continue;
+            }
+            if (y < 4) {
+                solid += 1;
+            } else if (y > 4) {
+                dotted += 1;
+            } else {
+                other += 1;
+            }
+        }
+    }
+    Check.isTrue(solid == 10, "ten pixels long, one wide")?;
+    Check.isTrue(dotted == 5 && other == 0, "every other pixel")?;
+    var small = Canvas.smoothed(1, 1);
+    small.compositeImage(0.0, 0.0, 0.0, 0.0, [0xFF000000u32, 0xFFFFFFFFu32, 0xFFFFFFFFu32, 0xFF000000u32][..], 2, 2, 1.0);
+    return Check.isTrue(small.rgb[0] == 128, "half black, half white: gray");
+}
+
+/// The preview's text is anti-aliased: grays at its edges, and less ink than the hard pixels that round outward.
+@test
+fn thePreviewIsSmooth() -> Result<void, TestFailure> {
+    let frx = "<?xml version=\"1.0\" encoding=\"utf-8\"?><Report><ReportPage Name=\"Page1\"><PageHeaderBand Name=\"PageHeader1\" Width=\"718.2\" Height=\"60\"><TextObject Name=\"T\" Width=\"600\" Height=\"40\" Text=\"Invoice 1234567890\" Font=\"Arial, 12pt\"/></PageHeaderBand></ReportPage></Report>";
+    let report = match (loadReport(frx.bytes())) {
+        Ok(r) => r,
+        Err(_) => { return Err(TestFailure.create("the report did not load")); }
+    };
+    let pages = watermarkedPages(report);
+    var storage = heapBytes(16777216);
+    let memory = FixedBufferAllocator.over(mut storage.viewMut());
+    let raster = Raster.create(memory, RasterCapacity.of(8, 8))!;
+    var fonts = Fonts.over(raster);
+    if (!addSystemFonts(mut fonts)) {
+        return Ok(); // no system faces here
+    }
+    let hard = renderPage(report, pages[0], fonts, RenderOptions.paper(96));
+    let smooth = renderPage(report, pages[0], fonts, RenderOptions.preview(96));
+    var grays: u64 = 0;
+    var hardInk: u64 = 0;
+    var smoothInk: u64 = 0;
+    for (k in 0..hard.rgb.length) {
+        hardInk += 255 - (hard.rgb[k] as u64);
+        smoothInk += 255 - (smooth.rgb[k] as u64);
+        if (smooth.rgb[k] != 0 && smooth.rgb[k] != 255) {
+            grays += 1;
+        }
+    }
+    Check.isTrue(hardInk > 0 && grays > 0, "drawn, with gray edges")?;
+    return Check.isTrue(smoothInk < hardInk, "not bolder than the letters are");
+}
+
 /// An empty A4 page with a watermark text.
 const WATERMARKED_FRX: StringView = "<?xml version=\"1.0\" encoding=\"utf-8\"?><Report><ReportPage Name=\"Page1\" Watermark.Enabled=\"true\" Watermark.Text=\"DRAFT COPY\"><PageHeaderBand Name=\"PageHeader1\" Width=\"718.2\" Height=\"18.9\"/></ReportPage></Report>";
 
