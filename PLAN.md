@@ -105,6 +105,13 @@ dumps (bands, positions, texts) and as pixels.
    receipt, the server's MyInvoice and the voucher, short and long, dump object for object as CosmoReport's PDFs do
    (tests/expected/pdf, written by the harness's `pdf` mode, streams inflated), and Poppler draws the two files to the
    same pixels. The deflated bytes differ (fixed Huffman codes here, zlib's there).
+   *One intended difference (2026-12-18):* a character the text's face lacks is written in the first regular face
+   that has it, in the order the faces were given, as the image export draws it (Fonts.add's fallbacks); CosmoPdf
+   wrote glyph 0, a box. It showed on Linux, whose stand-in for Arial (Liberation Sans) has no Arabic, so an Arabic
+   report was all boxes there. Of the expected dumps only the long voucher's (VoucherView.voucher30) changed: one
+   Arabic word in Arial Italic, which macOS's has no Arabic for, is now written in Arial's regular face, as the
+   image export already drew it. That dump was edited to this, after reading the difference (23 lines: the word's
+   font, position and glyphs, and the two faces' widths and ToUnicode entries).
    *PDF/A-3b is done.* exportPdfWith(PdfOptions.archival(now, offset, files)) is PdfCompliance PdfA_3b with
    AddEmbeddedXML (src/pdf_a.cee): the sRGB ICC profile as the output intent, the pdfaid XMP, the invoice's XML as
    its source file (Names, AF), the MD5 of the XMP as the trailer's ID. CosmoPdf wrote no binary header comment and no

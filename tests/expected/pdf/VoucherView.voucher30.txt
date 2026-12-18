@@ -4585,9 +4585,9 @@ BT
 ET
 0 0 0 rg
 BT
-/F3 10 Tf
-509.47145669291336 456.25581624188777 Td
-<0000000000000000> Tj
+/F2 10 Tf
+518.6316129429133 456.25581624188777 Td
+<03CA0391038E0397> Tj
 ET
 q
 0.8627450980392157 0.8627450980392157 0.8627450980392157 rg
@@ -7364,14 +7364,14 @@ endobj
 15 0 obj
 << /Filter /FlateDecode /Length1 773236 >>
 stream
-binary 773236 E336B9B3
+binary 773236 055DDC71
 endstream
 endobj
 16 0 obj
 << /Ascent 905 /CapHeight 716 /Descent -211 /Flags 4 /FontBBox [0 -211 1000 905] /FontFile2 15 0 R /FontName /Arial /ItalicAngle 0 /Type /FontDescriptor >>
 endobj
 17 0 obj
-<< /BaseFont /Arial /CIDSystemInfo << /Ordering (Identity) /Registry (Adobe) /Supplement 0 >> /CIDToGIDMap /Identity /DW 277 /FontDescriptor 16 0 R /Subtype /CIDFontType2 /Type /Font /W [3 [277] 15 [277 333 277 277 556 556 556 556 556 556 556 556 556 556 277] 36 [666 666] 41 [610] 46 [666] 48 [833] 50 [777 666] 53 [722 666 610] 57 [666] 68 [556 556 500 556 556 277 556 556 222] 79 [222 833 556 556] 85 [333 500] 88 [556 500] 91 [500 500] 748 [318] 903 [207] 907 [244] 909 [207 229 713] 913 [244 244 282 375 713 713 244 244] 931 [529 529] 937 [337 337] 941 [488 488] 947 [530 530] 951 [530 530 1098] 955 [846 846 1098] 959 [846 846] 964 [581] 969 [543] 971 [525 394] 979 [267 262 581] 983 [267 262] 986 [601] 988 [394] 991 [207 207] 994 [337 394 394 525 525] 1000 [244] 1004 [394 432 432] 1010 [588 244 244]] >>
+<< /BaseFont /Arial /CIDSystemInfo << /Ordering (Identity) /Registry (Adobe) /Supplement 0 >> /CIDToGIDMap /Identity /DW 277 /FontDescriptor 16 0 R /Subtype /CIDFontType2 /Type /Font /W [3 [277] 15 [277 333 277 277 556 556 556 556 556 556 556 556 556 556 277] 36 [666 666] 41 [610] 46 [666] 48 [833] 50 [777 666] 53 [722 666 610] 57 [666] 68 [556 556 500 556 556 277 556 556 222] 79 [222 833 556 556] 85 [333 500] 88 [556 500] 91 [500 500] 748 [318] 903 [207] 907 [244] 909 [207 229 713] 913 [244 244 282 375 713 713 244 244] 931 [529 529] 937 [337 337] 941 [488 488] 947 [530 530] 951 [530 530 1098] 955 [846 846 1098] 959 [846 846] 964 [581] 969 [543 450 525 394] 979 [267 262 581] 983 [267 262] 986 [601] 988 [394] 991 [207 207] 994 [337 394 394 525 525] 1000 [244] 1004 [394 432 432] 1010 [588 244 244]] >>
 endobj
 18 0 obj
 << /Filter /FlateDecode >>
@@ -7464,6 +7464,7 @@ endcodespacerange
 <03C0> <FEC0>
 <03C4> <FEC4>
 <03C9> <FEC9>
+<03CA> <FECA>
 <03CB> <FECB>
 <03CC> <FECC>
 <03D3> <FED3>
@@ -7485,9 +7486,9 @@ endcodespacerange
 <03ED> <FEED>
 <03EE> <FEEE>
 <03F2> <FEF2>
-<03F3> <FEF3>
 endbfchar
-1 beginbfchar
+2 beginbfchar
+<03F3> <FEF3>
 <03F4> <FEF4>
 endbfchar
 endcmap
@@ -7510,7 +7511,7 @@ endobj
 << /Ascent 905 /CapHeight 715 /Descent -211 /Flags 4 /FontBBox [0 -211 1000 905] /FontFile2 19 0 R /FontName /Arial-Italic /ItalicAngle -12 /Type /FontDescriptor >>
 endobj
 21 0 obj
-<< /BaseFont /Arial-Italic /CIDSystemInfo << /Ordering (Identity) /Registry (Adobe) /Supplement 0 >> /CIDToGIDMap /Identity /DW 277 /FontDescriptor 20 0 R /Subtype /CIDFontType2 /Type /Font /W [0 [750] 0 [750] 0 [750] 0 [750] 3 [277] 6 [556] 17 [277] 38 [722] 57 [666] 70 [500 556 556 277] 75 [556 222] 80 [833 556 556] 85 [333] 87 [277 556]] >>
+<< /BaseFont /Arial-Italic /CIDSystemInfo << /Ordering (Identity) /Registry (Adobe) /Supplement 0 >> /CIDToGIDMap /Identity /DW 277 /FontDescriptor 20 0 R /Subtype /CIDFontType2 /Type /Font /W [3 [277] 6 [556] 17 [277] 38 [722] 57 [666] 70 [500 556 556 277] 75 [556 222] 80 [833 556 556] 85 [333] 87 [277 556]] >>
 endobj
 22 0 obj
 << /Filter /FlateDecode >>
@@ -7524,11 +7525,7 @@ begincmap
 1 begincodespacerange
 <0000> <FFFF>
 endcodespacerange
-21 beginbfchar
-<0000> <FECA>
-<0000> <FE91>
-<0000> <FE8E>
-<0000> <FE97>
+17 beginbfchar
 <0003> <0020>
 <0006> <0023>
 <0011> <002E>
