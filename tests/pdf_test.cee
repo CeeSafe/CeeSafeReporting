@@ -186,3 +186,62 @@ fn md5IsRfc1321s() -> Result<void, TestFailure> {
         .view() == "57EDF4A22BE3C955AC49DA2E2107B67A", "md5 of 80 digits")?;
     return Ok();
 }
+
+/// Whether `needle` is in `hay`.
+fn holds(hay: Slice<u8>, needle: StringView) -> bool {
+    let n = needle.bytes();
+    if (n.length == 0 || n.length > hay.length) {
+        return false;
+    }
+    for (k in 0..hay.length - n.length + 1) {
+        if (sameBytes(hay[k..k + n.length], n)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// A character the report's family lacks is written with the first regular face that has it, as it is drawn: Linux's
+/// stand-in for Arial has no Arabic, its Arabic font has. Here Verdana (no Arabic) stands for Arial and Tahoma, and
+/// Arial, under another family's name, is the fallback.
+@test
+fn aCharacterTheFamilyLacksIsWrittenInTheFallbackFace() -> Result<void, TestFailure> {
+    let dir = "/System/Library/Fonts/Supplemental/";
+    var verdana = copyOf(dir);
+    let _ = verdana.append("Verdana.ttf");
+    var verdanaBold = copyOf(dir);
+    let _ = verdanaBold.append("Verdana Bold.ttf");
+    var arial = copyOf(dir);
+    let _ = arial.append("Arial.ttf");
+    let plain = readFile(verdana.view());
+    let bold = readFile(verdanaBold.view());
+    let arabic = readFile(arial.view());
+    if (plain.length == 0 || bold.length == 0 || arabic.length == 0) {
+        Console.writeLine("  (Verdana or Arial not found: skipped)");
+        return Ok();
+    }
+    let report = match (loadReport(readFile("tests/fixtures/PosInvoice.frx").view())) {
+        Ok(r) => r,
+        Err(_) => { return Err(TestFailure.create("the report did not load")); }
+    };
+    var storage = heapBytes(67108864);
+    let memory = FixedBufferAllocator.over(mut storage.viewMut());
+    var capacity = RasterCapacity.of(1, 1);
+    capacity.fontBytes = 8388608;
+    let raster = Raster.create(memory, capacity)!;
+    var fonts = Fonts.over(raster);
+    for (family in ["Arial", "Tahoma"]) {
+        Check.isTrue(fonts.add(family, false, false, copyBytes(plain.view())), "Verdana")?;
+        Check.isTrue(fonts.add(family, true, false, copyBytes(bold.view())), "Verdana Bold")?;
+    }
+    Check.isTrue(fonts.add("Noto Naskh Arabic", false, false, copyBytes(arabic.view())), "the fallback")?;
+    let pages = preparedOf("PosInvoice", "Header", "tests/data/invoice.json", report)?;
+    let pdf = exportPdf(report, pages, fonts);
+    writeOut("PosInvoice.fallback", ".pdf", pdf.bytes.view());
+    // A face is named for its family: Verdana as "Tahoma", Arial as "Noto Naskh Arabic".
+    Check.isTrue(holds(pdf.bytes.view(), "/BaseFont /Tahoma "), "the family's own face")?;
+    return Check.isTrue(
+        holds(pdf.bytes.view(), "/BaseFont /Noto#20Naskh#20Arabic"),
+        "the Arabic from the fallback face",
+    );
+}

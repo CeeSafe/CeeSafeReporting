@@ -21,6 +21,12 @@ public struct PdfFile {
 }
 
 /// A face embedded under a font key (FontBridge's "Family", "Family-Bold"...).
+/// Characters drawn with one font use.
+struct GlyphRun {
+    use: usize;
+    cps: Vector<u32>;
+}
+
 struct FontUse {
     key: String;
     face: usize;
@@ -348,7 +354,7 @@ impl<region r> PdfOut<r> {
         for (li in 0..lines.length) {
             let shown = reorderForDisplay(lines[li].view(), false);
             let cps = codePoints(shown.view());
-            let lw = this.uses[u].pdf.measure(cps, size);
+            let lw = this.measure(u, cps, size);
             // The baseline's start about the page's middle (y down), then turned.
             let lx = 0.0 - lw / 2.0;
             let ly = 0.0 - blockH / 2.0 + round<f64>(truncate<i64>(li)) * lineHeight + ascent;
@@ -834,9 +840,94 @@ impl<region r> PdfOut<r> {
         return s;
     }
 
+    /// Whether the face of use `u` has a glyph for `c`.
+    fn has(borrow this, u: usize, c: u32) -> bool => match (this.uses[u].pdf.lookup(c)) {
+        Some(g) => g != 0,
+        null => false,
+    };
+
+    /// The use to draw `c` with in text of use `u`: `u` when its face has it, else the first regular face, in the
+    /// order the faces were given, that has it, as the Raster draws a character a family lacks (Fonts.add's
+    /// fallbacks: Linux's stand-in for Arial has no Arabic, the system's Arabic font has); `u` when none has it.
+    fn useFor(borrow mut this, u: usize, c: u32) -> usize {
+        // Spaces, controls and the invisible format marks (bidi marks and embeddings, joiners, the BOM) draw nothing:
+        // they stay in the text's face, as CosmoPdf writes them.
+        if (c < 0x21 || this.has(u, c) || c == 0xAD || (c >= 0x200B && c <= 0x200F) || (c >= 0x202A && c <= 0x202E) ||
+            (c >= 0x2060 && c <= 0x206F) || c == 0xFEFF) {
+            return u;
+        }
+        for (k in 0..this.fonts.faces.length) {
+            if (this.fonts.faces[k].bold || this.fonts.faces[k].italic || k == this.uses[u].face) {
+                continue;
+            }
+            let family = copyOf(this.fonts.faces[k].family.view());
+            match (this.fontFor(family.view(), false, false)) {
+                Some(v) => {
+                    if (this.uses[v].face == k && this.has(v, c)) {
+                        return v;
+                    }
+                }
+                null => {}
+            }
+        }
+        return u;
+    }
+
+    /// The characters of text in use `u` in runs of one use each, in their order.
+    fn runs(borrow mut this, u: usize, cps: borrow Vector<u32>) -> Vector<GlyphRun> {
+        var out = Vector<GlyphRun>.create();
+        for (c in cps.view()) {
+            let v = this.useFor(u, c);
+            let n = out.length;
+            if (n > 0 && out[n - 1].use == v) {
+                let _ = out[n - 1].cps.push(c);
+            } else {
+                var one = Vector<u32>.create();
+                let _ = one.push(c);
+                let _ = out.push(GlyphRun { use: v, cps: one });
+            }
+        }
+        return out;
+    }
+
+    /// The width of `cps` in text of use `u` at `size`, each character in the face that draws it.
+    fn measure(borrow mut this, u: usize, cps: borrow Vector<u32>, size: f64) -> f64 {
+        var w: f64 = 0.0;
+        for (r in this.runs(u, cps).view()) {
+            w += this.uses[r.use].pdf.measure(r.cps, size);
+        }
+        return w;
+    }
+
+    /// The text's glyphs from (x, y), a run of characters of one face after another along the baseline.
+    fn glyphs(
+        borrow mut this,
+        u: usize,
+        cps: borrow Vector<u32>,
+        x: f64,
+        y: f64,
+        size: f64,
+        color: Color,
+        turn: Turn?,
+    ) {
+        var at = x;
+        var down = y;
+        for (r in this.runs(u, cps).view()) {
+            this.glyphRun(r.use, r.cps, at, down, size, color, turn);
+            let w = this.uses[r.use].pdf.measure(r.cps, size);
+            match (turn) {
+                Some(t) => {
+                    at += w * t.cos;
+                    down -= w * t.sin;
+                }
+                null => { at += w; }
+            }
+        }
+    }
+
     /// PdfRenderer.RenderText: the fill colour, then the text's glyphs from (x, the page height less y and the font
     /// size), or, turned, from a text matrix.
-    fn glyphs(borrow mut this, u: usize, cps: borrow Vector<u32>, x: f64, y: f64, size: f64, color: Color, turn: Turn?) {
+    fn glyphRun(borrow mut this, u: usize, cps: borrow Vector<u32>, x: f64, y: f64, size: f64, color: Color, turn: Turn?) {
         if (cps.length == 0) {
             return;
         }
@@ -876,10 +967,11 @@ impl<region r> PdfOut<r> {
     }
 
     /// MeasureWidestLine: the widest of the text's lines.
-    fn widest(borrow this, u: usize, text: StringView, size: f64) -> f64 {
+    fn widest(borrow mut this, u: usize, text: StringView, size: f64) -> f64 {
         var max: f64 = 0.0;
         for (line in splitNewlines(text).view()) {
-            max = max.max(this.uses[u].pdf.measure(codePoints(line.view()), size));
+            let cps = codePoints(line.view());
+            max = max.max(this.measure(u, cps, size));
         }
         return max;
     }
@@ -968,14 +1060,14 @@ impl<region r> PdfOut<r> {
             let cps = codePoints(shown.view());
             if (justify) {
                 if (ends[k]) {
-                    let lw = this.uses[u].pdf.measure(cps, size);
+                    let lw = this.measure(u, cps, size);
                     let lx = if (rtlBase) innerX + innerW - lw else innerX;
                     this.glyphs(u, cps, lx, startY, size, t.color, null);
                 } else {
                     this.justified(u, shown.view(), innerX, innerW, startY, size, t.color, rtlBase);
                 }
             } else {
-                let lw = this.uses[u].pdf.measure(cps, size);
+                let lw = this.measure(u, cps, size);
                 let lx = match (t.horzAlign) {
                     HorzAlign.Right => innerX + innerW - lw,
                     HorzAlign.Center => innerX + (innerW - lw) / 2.0,
@@ -1007,7 +1099,7 @@ impl<region r> PdfOut<r> {
             let _ = words.push(word);
         }
         let all = codePoints(line);
-        let lineW = this.uses[u].pdf.measure(all, size);
+        let lineW = this.measure(u, all, size);
         if (words.length < 2 || lineW >= innerW) {
             let lx = if (rtlBase && lineW < innerW) innerX + innerW - lineW else innerX;
             this.glyphs(u, all, lx, y, size, color, null);
@@ -1016,7 +1108,7 @@ impl<region r> PdfOut<r> {
         var widths = Vector<f64>.create();
         var wordsW: f64 = 0.0;
         for (wd in words.view()) {
-            let ww = this.uses[u].pdf.measure(wd, size);
+            let ww = this.measure(u, wd, size);
             let _ = widths.push(ww);
             wordsW += ww;
         }
@@ -1033,7 +1125,7 @@ impl<region r> PdfOut<r> {
         let shown = if (t.rightToLeft || containsArabicText(text)) reorderForDisplay(text, t.rightToLeft)
             else copyOf(text);
         let cps = codePoints(shown.view());
-        let textWidth = this.uses[u].pdf.measure(cps, size);
+        let textWidth = this.measure(u, cps, size);
         let angle = t.angle;
         var px = b.x + b.w / 2.0;
         var py = b.y + b.h / 2.0;
