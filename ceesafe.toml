@@ -7,4 +7,4 @@ tests = ["tests"]
 
 [dependencies]
 # Fonts, shaping and bidi, and image decoding (PNG, BMP).
-ceeui = { git = "https://github.com/CeeSafe/CeeUI.git", rev = "1976ffac8d08bffcb41d667c670031f051936d6e", dir = "ceeui" }
+ceeui = { git = "https://github.com/CeeSafe/CeeUI.git", rev = "ffcaa5d7e38269973b4261130f0fe35b4bc1a512", dir = "ceeui" }

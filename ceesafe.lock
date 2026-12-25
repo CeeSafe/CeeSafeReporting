@@ -3,6 +3,7 @@
 [[package]]
 name = "ceeui"
 source = "git+https://github.com/CeeSafe/CeeUI.git"
-commit = "1976ffac8d08bffcb41d667c670031f051936d6e"
+commit = "ffcaa5d7e38269973b4261130f0fe35b4bc1a512"
 dir = "ceeui"
-hash = "sha256:17f5ac23062c0512090edb3b5b11575c5087dc0d31c00fbc34af18df21521901"
+hash = "sha256:bd1acb45b639ba5a880fc24fc22830ad4132cb795c267e18267040a8262862f5"
+files = "sha256:335a9a9eba62e817a1a0389a097ac9757c8f421412965fad02271d91c47907e2"
