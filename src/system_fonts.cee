@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: MIT
 // The system's fonts for a report, found as CosmoPdf's FontBridge finds them: in the usual font folders of Linux,
 // macOS and Windows, by the file names a family's faces have there (macOS "Arial Bold.ttf", Windows "arialbd.ttf",
-// Linux "Arial-Bold.ttf"), and, for a family the system lacks, the faces of the first fallback family it has (Arial,
+// Linux "Arial-Bold.ttf", iOS "ArialBold.ttf"), and, for a family the system lacks, the faces of the first fallback family it has (Arial,
 // Liberation Sans, DejaVu Sans, Noto Sans) under the family's name.
 
-const FONT_DIRS: [StringView; 13] = [
+/// iOS keeps Arial (with Arabic) in WebFonts, Times New Roman and Courier New in Core; an app may read them.
+const FONT_DIRS: [StringView; 17] = [
     "/usr/share/fonts/truetype", "/usr/share/fonts/truetype/noto", "/usr/share/fonts/truetype/dejavu",
     "/usr/share/fonts/truetype/liberation", "/usr/share/fonts/truetype/msttcorefonts", "/usr/share/fonts/opentype",
     "/usr/share/fonts", "/usr/local/share/fonts", "/System/Library/Fonts/Supplemental", "/System/Library/Fonts",
-    "/Library/Fonts", "C:/Windows/Fonts", "/system/fonts",
+    "/Library/Fonts", "C:/Windows/Fonts", "/system/fonts", "/System/Library/Fonts/WebFonts",
+    "/System/Library/Fonts/Core", "/System/Library/Fonts/CoreAddition", "/System/Library/Fonts/UnicodeSupport",
 ];
 
 /// Android's are Roboto and Droid Sans.
